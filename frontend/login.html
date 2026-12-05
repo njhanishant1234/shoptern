@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Login — Shopturn</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="auth-theme">
+  <header id="navbar"></header>
+
+  <main class="auth-shell">
+    <div class="auth-container">
+      <h1 class="auth-title">Login</h1>
+
+      <form id="loginForm" class="auth-form">
+        <input
+          type="email"
+          id="email"
+          placeholder="Email"
+          aria-label="Email"
+          autocomplete="username"
+          required
+        >
+
+        <div class="password-wrap">
+          <input
+            type="password"
+            id="password"
+            placeholder="Password"
+            aria-label="Password"
+            autocomplete="current-password"
+            style="padding-right: 64px;"
+            required
+          >
+          <button type="button" id="togglePasswordBtn" class="password-toggle">Show</button>
+        </div>
+
+        <button type="submit" id="loginButton" class="auth-submit-btn">
+          Login
+        </button>
+      </form>
+
+      <p id="status" role="status" aria-live="polite"></p>
+
+      <div class="auth-switch">
+        Don't have an account?
+        <a href="register.html" id="registerLink">Register</a>
+      </div>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+  <script src="login.js"></script>
+  <script>
+    const pwInput = document.getElementById("password");
+    const toggleBtn = document.getElementById("togglePasswordBtn");
+    toggleBtn?.addEventListener("click", () => {
+      const hidden = pwInput.type === "password";
+      pwInput.type = hidden ? "text" : "password";
+      toggleBtn.textContent = hidden ? "Hide" : "Show";
+    });
+
+    const redirectParam = new URLSearchParams(window.location.search).get("redirect");
+    if (redirectParam) {
+      document.getElementById("registerLink").href = `register.html?redirect=${encodeURIComponent(redirectParam)}`;
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+$kind: http-request
+name: Health
+url: "{{endpoint}}/"
+method: GET
+order: 3000

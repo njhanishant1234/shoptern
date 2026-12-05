@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My Orders — Shopturn</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .top-bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 22px; }
+    .order-card { background: var(--surface); padding: 24px; margin-bottom: 20px; border-radius: var(--radius-md); border: 1px solid var(--border); box-shadow: var(--shadow-sm); overflow-wrap: anywhere; }
+    .order-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+    .order-head h2 { margin: 0; font-size: 18px; color: var(--text); }
+    .order-meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; padding: 14px 0; font-size: 13.5px; color: var(--text-secondary); }
+    .order-meta-grid strong { display: block; color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 2px; }
+    .order-product { display: flex; align-items: center; gap: 14px; border-top: 1px solid var(--border); padding: 14px 0; flex-wrap: wrap; }
+    .order-product img { width: 72px; height: 72px; object-fit: contain; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-muted); padding: 4px; }
+    .product-details { flex: 1; min-width: 180px; }
+  </style>
+</head>
+<body>
+  <header id="navbar"></header>
+
+  <main class="page-wrap">
+    <div class="top-bar">
+      <div>
+        <h1 style="margin: 0 0 4px;">My Orders</h1>
+        <p style="margin: 0; color: var(--muted); font-size: 14px;">Track order status, shipping details, and purchase history.</p>
+      </div>
+      <div style="display: flex; gap: 10px;">
+        <a class="btn btn-secondary" href="index.html">Continue Shopping</a>
+        <button type="button" onclick="loadOrders()">Refresh Orders</button>
+      </div>
+    </div>
+
+    <div id="orders">
+      <p class="empty-state">Loading your orders...</p>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+  <script>
+    renderNavbar("orders");
+
+    const API_URLS = [
+      `${API_BASE}/orders/myorders`,
+      `${API_BASE}/order/myorders`
+    ];
+
+    function getStatusClass(status) {
+      const normalized = String(status || "Pending").toLowerCase();
+      return `status-pill status-${normalized}`;
+    }
+
+    async function fetchOrders(token, signal) {
+      let last;
+      for (const url of API_URLS) {
+        const response = await fetch(url, {
+          method: 'GET',
+          headers: {
+            'Authorization': `Bearer ${token}`,
+            'Accept': 'application/json'
+          },
+          signal
+        });
+        const text = await response.text();
+        last = { url, response, text };
+        if (response.status !== 404) return last;
+      }
+      return last;
+    }
+
+    async function loadOrders() {
+      const container = document.getElementById('orders');
+      const token = getToken();
+
+      if (!token) {
+        container.innerHTML = `
+          <div class="empty-state">
+            <p class="error-msg">Please log in first to view your orders.</p>
+            <a class="btn" href="login.html?redirect=myorder.html">Go to Login</a>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = `<p class="empty-state">Loading your orders...</p>`;
+
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 10000);
+
+      try {
+        const { url, response, text } = await fetchOrders(token, controller.signal);
+
+        let data;
+        try {
+          data = JSON.parse(text);
+        } catch {
+          if (response.status === 404) {
+            throw new Error('Order route not found. Check how orderRoutes is mounted in your backend.');
+          }
+          throw new Error(`Server returned non-JSON (HTTP ${response.status}) for ${url}`);
+        }
+
+        if (!response.ok) {
+          if (response.status === 401) throw new Error('Your login session is invalid or expired. Please log in again.');
+          if (response.status === 403) throw new Error('Access denied. Please check your account permissions.');
+          throw new Error(data.message || `Request failed with HTTP ${response.status}`);
+        }
+
+        const orders = Array.isArray(data) ? data : data.orders;
+        if (!Array.isArray(orders)) {
+          throw new Error('Unexpected API response. Expected a list of orders.');
+        }
+
+        if (orders.length === 0) {
+          container.innerHTML = `
+            <div class="empty-state">
+              <h3>No orders yet</h3>
+              <p style="color:var(--muted);">Once you place an order, it will appear here.</p>
+              <a class="btn" href="index.html">Start Shopping</a>
+            </div>
+          `;
+          return;
+        }
+
+        container.innerHTML = orders.map(order => {
+          const address = order.shippingAddress || order.address || {};
+          const items = Array.isArray(order.items) ? order.items : [];
+
+          const addressText = [
+            address.street || address.address,
+            address.city,
+            address.postalCode || address.zipCode,
+            address.country
+          ].filter(Boolean).join(', ');
+
+          const orderDate = order.createdAt
+            ? new Date(order.createdAt).toLocaleString()
+            : 'N/A';
+
+          const productHTML = items.map(item => {
+            const product =
+              item.productId && typeof item.productId === 'object'
+                ? item.productId
+                : null;
+
+            const productName = product?.name || 'Product details unavailable';
+            const productId =
+              product?._id ||
+              (typeof item.productId === 'string' ? item.productId : 'N/A');
+
+            const quantity = Number(item.qty ?? item.quantity ?? 1);
+            const price = Number(item.price || 0);
+
+            const imageUrl = product?.imageUrl || product?.image?.url || '';
+            const imageHTML = imageUrl
+              ? `<img src="${escapeHTML(imageUrl)}" alt="${escapeHTML(productName)}" onerror="this.style.display='none'">`
+              : '';
+
+            return `
+              <div class="order-product">
+                ${imageHTML}
+                <div class="product-details">
+                  <strong style="font-size: 15px;">${escapeHTML(productName)}</strong>
+                  <div style="font-size: 13px; color: var(--muted);">ID: ${escapeHTML(productId)}</div>
+                  <div style="font-size: 13.5px; margin-top: 4px;">
+                    Qty: <strong>${quantity}</strong> &middot; Unit: ₹${price.toFixed(2)} &middot; Subtotal: <strong>₹${(price * quantity).toFixed(2)}</strong>
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join('');
+
+          return `
+            <div class="order-card">
+              <div class="order-head">
+                <h2>Order #${escapeHTML(order._id || 'N/A')}</h2>
+                <span class="${getStatusClass(order.status)}">${escapeHTML(order.status || 'Pending')}</span>
+              </div>
+              <div class="order-meta-grid">
+                <div><strong>Customer</strong>${escapeHTML(address.fullName || 'N/A')}</div>
+                <div><strong>Total Amount</strong><span style="font-weight:800;color:var(--text);">₹${Number(order.totalAmount || 0).toFixed(2)}</span></div>
+                <div><strong>Payment</strong>${escapeHTML(order.paymentId || 'N/A')}</div>
+                <div><strong>Placed On</strong>${escapeHTML(orderDate)}</div>
+                <div><strong>Shipping To</strong>${escapeHTML(addressText || 'N/A')}</div>
+              </div>
+              <div>
+                ${productHTML || '<p style="color:var(--muted);">No product details available.</p>'}
+              </div>
+            </div>
+          `;
+        }).join('');
+      } catch (error) {
+        console.error('Load orders error:', error);
+        let message = error.message;
+        if (error.name === 'AbortError') {
+          message = 'Request timed out. Check whether your backend is running.';
+        } else if (error instanceof TypeError) {
+          message = 'Could not connect to the backend. Check the server and API URL.';
+        }
+        container.innerHTML = `<p class="error-msg">${escapeHTML(message)}</p>`;
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    loadOrders();
+  </script>
+</body>
+</html>

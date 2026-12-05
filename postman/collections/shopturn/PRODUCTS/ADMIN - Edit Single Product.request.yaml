@@ -1,0 +1,22 @@
+$kind: http-request
+name: ADMIN -- Edit Single Product
+url: "{{endpoint}}/api/products/{{productId}}"
+method: PUT
+auth:
+  type: bearer
+  credentials:
+    token: "{{adminToken}}"
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "Updated Wireless Bluetooth Headphones",
+      "description": "Updated premium sound with active noise cancellation",
+      "price": 59.99,
+      "category": "Electronics",
+      "stock": 40
+    }
+order: 3000

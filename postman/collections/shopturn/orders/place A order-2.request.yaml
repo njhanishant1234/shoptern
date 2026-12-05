@@ -1,0 +1,33 @@
+$kind: http-request
+name: place A order
+description: Place a new customer order with product items and shipping address
+url: "{{endpoint}}/api/orders"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "items": [
+        {
+          "productId": "6adda35a69f26bb2c00ca79f",
+          "quantity": 1,
+          "price": 500
+        }
+      ],
+      "totalAmount": 500,
+      "shippingAddress": {
+        "fullName": "Shivansh",
+        "address": "123 Main Street",
+        "city": "Springfield",
+        "postalCode": "12345",
+        "country": "India"
+      },
+      "paymentId": ""
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{token}}"
+order: 1000

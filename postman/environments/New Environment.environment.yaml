@@ -1,0 +1,15 @@
+name: Shopturn Local
+values:
+  - key: endpoint
+    value: http://localhost:5000
+    enabled: true
+  - key: token
+    value: ''
+    enabled: true
+  - key: adminToken
+    value: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjZhYzQwMDgwODRiNDAyOTFlNTc1NGE1ZiIsImlhdCI6MTc5MTQ3MDEzMywiZXhwIjoxNzk0MDYyMTMzfQ.TQvFiDw90MkTUB88oJk-__ld-mxJXexP_sFfdrYgUbc'
+    enabled: true
+  - key: productId
+    value: ''
+    enabled: true
+color: 240

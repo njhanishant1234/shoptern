@@ -1,0 +1,10 @@
+{
+  "name": "shopturn-frontend",
+  "version": "1.0.0",
+  "description": "Static server for the Shopturn frontend",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  }
+}

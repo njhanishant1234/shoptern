@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Product Details — Shopturn</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header id="navbar"></header>
+
+  <main class="page-wrap">
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <a href="index.html">Shop</a>
+      <span>/</span>
+      <span id="crumbCategory">Category</span>
+      <span>/</span>
+      <span id="crumbName">Product</span>
+    </nav>
+
+    <section id="productDetail" class="panel">
+      <p>Loading product details...</p>
+    </section>
+
+    <section class="reviews-section">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:16px;">
+        <h2 style="margin:0;">Customer Reviews</h2>
+        <span id="reviewSummary" class="result-count"></span>
+      </div>
+
+      <div id="reviewsList">
+        <p>Loading reviews...</p>
+      </div>
+
+      <hr style="border: 0; border-top: 1px solid var(--border); margin: 24px 0;">
+
+      <h3>Write a Review</h3>
+      <form id="reviewForm" style="max-width: 560px;">
+        <label for="rating">Rating</label>
+        <select id="rating" required>
+          <option value="5">★★★★★ — Excellent (5/5)</option>
+          <option value="4">★★★★☆ — Good (4/5)</option>
+          <option value="3">★★★☆☆ — Average (3/5)</option>
+          <option value="2">★★☆☆☆ — Poor (2/5)</option>
+          <option value="1">★☆☆☆☆ — Very Poor (1/5)</option>
+        </select>
+
+        <label for="comment">Your Review</label>
+        <textarea id="comment" placeholder="Share what you liked or what could be better..." required></textarea>
+
+        <button type="submit" style="margin-top: 16px;">Submit Review</button>
+        <p id="reviewStatus" class="status-msg"></p>
+      </form>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+  <script src="product.js"></script>
+</body>
+</html>

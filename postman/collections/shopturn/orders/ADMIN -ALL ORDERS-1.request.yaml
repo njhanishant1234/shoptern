@@ -1,0 +1,70 @@
+$kind: http-request
+name: ADMIN --ALL ORDERS
+description: "Generated from cURL: curl --location
+  'http://localhost:5000/api/products/' \\\r
+
+  --header 'Authorization: Bearer YOUR_ACTUAL_JWT_TOKEN' \\\r
+
+  --form 'name=Wireless Mouse' \\\r
+
+  --form 'description=Ergonomic wireless mouse' \\\r
+
+  --form 'price=29.99' \\\r
+
+  --form 'category=Electronics' \\\r
+
+  --form 'stocurl --location 'http://localhost:5000/api/products/' \\\r
+
+  --header 'Authorization: Bearer YOUR_ACTUAL_JWT_TOKEN' \\\r
+
+  --form 'name=Bluetooth Headphones' \\\r
+
+  --form 'description=Noise cancelling headphones' \\\r
+
+  --form 'price=89.99' \\\r
+
+  --form 'category=Electronics' \\\r
+
+  --form 'stocurl --location 'http://localhost:5000/api/products/' \\\r
+
+  --header 'Authorization: Bearer YOUR_ACTUAL_JWT_TOKEN' \\\r
+
+  --form 'name=Mechanical Keyboard' \\\r
+
+  --form 'description=RGB mechanical keyboard' \\\r
+
+  --form 'price=129.99' \\\r
+
+  --form 'category=Electronics' \\\r
+
+  --form 'stock=20'ck=30'ck=50'"
+url: http://localhost:5000/api/orders
+method: GET
+headers:
+  Authorization: Bearer YOUR_ACTUAL_JWT_TOKEN
+body:
+  type: json
+  content: |-
+    {
+      "items": [
+        {
+          "productId": "6adda35a69f26bb2c00ca79f",
+          "qty": 1,
+          "price": 500
+        }
+      ],
+      "totalAmount": 500,
+      "shippingAddress": {
+        "fullName": "Nishant",
+        "street": "123 Main Street",
+        "city": "Springfield",
+        "postalCode": "12345",
+        "country": "India"
+      },
+      "paymentId": "TEST_PAYMENT_123"
+    }
+auth:
+  type: bearer
+  credentials:
+    token: "{{json_web_token_15io}}"
+order: 2000

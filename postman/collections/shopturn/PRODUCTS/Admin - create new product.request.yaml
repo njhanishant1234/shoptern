@@ -1,0 +1,30 @@
+$kind: http-request
+name: Admin -- create new product
+url: "{{endpoint}}/api/products"
+method: POST
+auth:
+  type: bearer
+  credentials:
+    token: "{{adminToken}}"
+body:
+  type: formdata
+  content:
+    - type: text
+      key: name
+      value: Wireless Bluetooth Headphones
+    - type: text
+      key: description
+      value: High-fidelity wireless sound with deep bass and noise cancellation
+    - type: text
+      key: price
+      value: "49.99"
+    - type: text
+      key: category
+      value: Electronics
+    - type: text
+      key: stock
+      value: "50"
+    - type: text
+      key: imageUrl
+      value: https://images.unsplash.com/photo-1505740420928-5e560c06d30e
+order: 2000

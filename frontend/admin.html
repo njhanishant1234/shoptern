@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Administrative Controls — Shopturn</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://upload-widget.cloudinary.com/latest/global/all.js"></script>
+</head>
+<body class="admin-theme">
+  <header id="navbar"></header>
+
+  <main class="admin-shell">
+    <!-- Administrative Controls Card -->
+    <section class="admin-controls-card" aria-label="Administrative Controls">
+      <h1 class="admin-controls-heading">Administrative Controls</h1>
+      <div class="admin-controls-grid" role="tablist" aria-label="Admin sections">
+        <button type="button" id="btnAddProduct" class="admin-ctrl-btn admin-ctrl-btn--primary" data-tab="add" role="tab" aria-selected="false">
+          <span>+ Add Product</span>
+        </button>
+        <button type="button" id="btnManageProducts" class="admin-ctrl-btn is-active" data-tab="products" role="tab" aria-selected="true">
+          <span aria-hidden="true">&#128230;</span>
+          <span>Manage Products</span>
+        </button>
+        <button type="button" id="btnManageOrders" class="admin-ctrl-btn" data-tab="orders" role="tab" aria-selected="false">
+          <span aria-hidden="true">&#128666;</span>
+          <span>Manage Orders</span>
+        </button>
+        <button type="button" id="btnUsersDirectory" class="admin-ctrl-btn" data-tab="users" role="tab" aria-selected="false">
+          <span aria-hidden="true">&#128101;</span>
+          <span>Users Directory</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Live Analytics Summary -->
+    <section id="statsGrid" class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">Total Revenue</div>
+        <div class="stat-value" id="statRevenue">--</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Total Orders</div>
+        <div class="stat-value" id="statOrders">--</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Total Products</div>
+        <div class="stat-value" id="statProducts">--</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Registered Customers</div>
+        <div class="stat-value" id="statUsers">--</div>
+      </div>
+    </section>
+
+    <!-- Panel 1: Add / Edit Product -->
+    <section id="panelAddProduct" class="panel" style="display: none; margin-bottom: 24px;" role="tabpanel">
+      <div class="admin-panel-header">
+        <h2 id="formTitle" style="margin: 0;">Add New Product</h2>
+        <button type="button" id="backToProductsBtn" class="btn-secondary btn-sm">View Catalog</button>
+      </div>
+      <form id="productForm">
+        <input type="hidden" id="editingProductId">
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px;">
+          <div>
+            <label for="name">Product Name</label>
+            <input id="name" name="name" type="text" placeholder="e.g. Wireless Headphones" required>
+          </div>
+          <div>
+            <label for="category">Category</label>
+            <input id="category" name="category" type="text" placeholder="e.g. Electronics" required>
+          </div>
+        </div>
+
+        <label for="description">Description</label>
+        <textarea id="description" name="description" placeholder="Highlight key features, specs, and materials..." required></textarea>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px;">
+          <div>
+            <label for="price">Price (₹)</label>
+            <input id="price" name="price" type="number" min="0" step="0.01" placeholder="0.00" required>
+          </div>
+          <div>
+            <label for="stock">Stock</label>
+            <input id="stock" name="stock" type="number" min="0" step="1" placeholder="0" required>
+          </div>
+          <div>
+            <label for="imageUrlInput">Product Image URL</label>
+            <input id="imageUrlInput" type="url" placeholder="https://...">
+          </div>
+        </div>
+
+        <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px;">
+          <button type="button" id="uploadButton" class="btn-secondary">Upload Photo (Cloudinary)</button>
+          <button type="submit" id="saveButton">Save Product</button>
+          <button type="button" id="cancelEditBtn" class="btn-secondary" style="display: none;">Cancel Edit</button>
+        </div>
+
+        <div id="preview"></div>
+      </form>
+      <p id="status" class="status-msg" role="status" aria-live="polite"></p>
+    </section>
+
+    <!-- Panel 2: Manage Products -->
+    <section id="panelManageProducts" class="panel" style="margin-bottom: 24px;" role="tabpanel">
+      <div class="admin-panel-header">
+        <h2 style="margin: 0;">Manage Products</h2>
+        <div class="admin-panel-tools">
+          <input type="search" id="productSearchInput" placeholder="Filter products..." aria-label="Filter products">
+          <button type="button" id="quickAddProductBtn" class="btn-sm">+ New Product</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Image</th>
+              <th>Name</th>
+              <th>Category</th>
+              <th>Price</th>
+              <th>Stock</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="adminProductsBody">
+            <tr><td colspan="6">Loading products...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Panel 3: Manage Orders -->
+    <section id="panelManageOrders" class="panel" style="display: none; margin-bottom: 24px;" role="tabpanel">
+      <div class="admin-panel-header">
+        <h2 style="margin: 0;">Manage Orders</h2>
+        <div class="admin-panel-tools">
+          <select id="orderStatusFilter" aria-label="Filter orders by status">
+            <option value="all">All Statuses</option>
+            <option value="Pending">Pending</option>
+            <option value="Processing">Processing</option>
+            <option value="Shipped">Shipped</option>
+            <option value="Delivered">Delivered</option>
+            <option value="Cancelled">Cancelled</option>
+          </select>
+          <button type="button" id="refreshOrdersBtn" class="btn-secondary btn-sm">Refresh</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Order ID</th>
+              <th>Customer</th>
+              <th>Items</th>
+              <th>Total</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="adminOrdersBody">
+            <tr><td colspan="5">Loading orders...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Panel 4: Users Directory -->
+    <section id="panelUsersDirectory" class="panel" style="display: none;" role="tabpanel">
+      <div class="admin-panel-header">
+        <h2 style="margin: 0;">Users Directory</h2>
+        <div class="admin-panel-tools">
+          <input type="search" id="userSearchInput" placeholder="Search name or email..." aria-label="Search users">
+          <select id="userRoleFilter" aria-label="Filter users by role">
+            <option value="all">All Roles</option>
+            <option value="user">Customers</option>
+            <option value="admin">Admins</option>
+          </select>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>User</th>
+              <th>Email</th>
+              <th>Role</th>
+              <th>Joined</th>
+            </tr>
+          </thead>
+          <tbody id="adminUsersBody">
+            <tr><td colspan="4">Loading users...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>

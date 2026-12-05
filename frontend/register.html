@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Register — Shopturn</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="auth-theme">
+  <header id="navbar"></header>
+
+  <main class="auth-shell">
+    <div class="auth-container">
+      <h1 class="auth-title">Register</h1>
+
+      <form id="registerForm" class="auth-form">
+        <input
+          type="text"
+          id="name"
+          placeholder="Full Name"
+          aria-label="Full Name"
+          autocomplete="name"
+          required
+        >
+
+        <input
+          type="email"
+          id="email"
+          placeholder="Email"
+          aria-label="Email"
+          autocomplete="email"
+          required
+        >
+
+        <input
+          type="password"
+          id="password"
+          placeholder="Password"
+          aria-label="Password"
+          minlength="6"
+          autocomplete="new-password"
+          required
+        >
+
+        <input
+          type="password"
+          id="confirmPassword"
+          placeholder="Confirm Password"
+          aria-label="Confirm Password"
+          minlength="6"
+          autocomplete="new-password"
+          required
+        >
+
+        <button type="submit" id="registerButton" class="auth-submit-btn">
+          Register
+        </button>
+      </form>
+
+      <p id="status" role="status" aria-live="polite"></p>
+
+      <div class="auth-switch">
+        Already have an account?
+        <a href="login.html" id="loginLink">Login</a>
+      </div>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+  <script src="register.js"></script>
+  <script>
+    const redirectParam = new URLSearchParams(window.location.search).get("redirect");
+    if (redirectParam) {
+      document.getElementById("loginLink").href = `login.html?redirect=${encodeURIComponent(redirectParam)}`;
+    }
+  </script>
+</body>
+</html>

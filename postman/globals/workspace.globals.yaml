@@ -1,0 +1,5 @@
+name: Globals
+values:
+  - key: endpoint
+    value: http://localhost:5000
+    enabled: true

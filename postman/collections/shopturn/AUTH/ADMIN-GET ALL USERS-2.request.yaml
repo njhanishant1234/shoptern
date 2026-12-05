@@ -1,0 +1,9 @@
+$kind: http-request
+name: ADMIN--GET ALL USERS
+url: "{{endpoint}}/api/auth/users"
+method: GET
+auth:
+  type: bearer
+  credentials:
+    token: "{{adminToken}}"
+order: 4090

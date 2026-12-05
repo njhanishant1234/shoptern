@@ -1,0 +1,9 @@
+$kind: http-request
+name: ADMIN -- Delete Single Product
+url: "{{endpoint}}/api/products/{{productId}}"
+method: DELETE
+auth:
+  type: bearer
+  credentials:
+    token: "{{adminToken}}"
+order: 4000

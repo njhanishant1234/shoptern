@@ -1,0 +1,24 @@
+$kind: collection
+description: Shopturn E-commerce API Collection
+variables:
+  - key: endpoint
+    value: http://localhost:5000
+    disabled: false
+  - key: adminToken
+    value: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjZhYzQwMDgwODRiNDAyOTFlNTc1NGE1ZiIsImlhdCI6MTc5MTQ3MDEzMywiZXhwIjoxNzk0MDYyMTMzfQ.TQvFiDw90MkTUB88oJk-__ld-mxJXexP_sFfdrYgUbc
+    disabled: false
+  - key: token
+    value: ""
+    disabled: false
+  - key: productId
+    value: 6adcf69fb665fa4b79c276e7
+    disabled: false
+  - key: json_web_token_15io
+    secret: true
+    disabled: false
+    source:
+      provider: postman
+      postman:
+        type: cloud
+        secretId: 1d3dd919-b84f-4187-ab96-b006b6aed175
+        vaultId: e7a8cdbe-34c2-4f64-83c5-0f6bab8ebe13
