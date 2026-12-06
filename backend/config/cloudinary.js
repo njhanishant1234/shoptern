@@ -1,46 +1,29 @@
 const cloudinary = require('cloudinary').v2;
 const path = require('path');
 require('dotenv').config({
-path: path.resolve(__dirname, '../.env')
+  path: path.resolve(__dirname, '../.env')
 });
 
-// Read Cloudinary credentials
+// Read Cloudinary credentials from environment variables
 const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim();
 const apiKey = process.env.CLOUDINARY_API_KEY?.trim();
 const apiSecret = process.env.CLOUDINARY_API_SECRET?.trim();
 
-// Validate credentials
-if (!cloudName || !apiKey || !apiSecret) {
-throw new Error(
-'Cloudinary credentials are missing. Check backend/.env'
-);
+const cloudinaryConfigured = Boolean(cloudName && apiKey && apiSecret);
+
+if (cloudinaryConfigured) {
+  cloudinary.config({
+    cloud_name: cloudName,
+    api_key: apiKey,
+    api_secret: apiSecret,
+    secure: true
+  });
+} else {
+  console.warn(
+    'Cloudinary credentials are not set. Server-side image upload/deletion is disabled until CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET are configured.'
+  );
 }
 
-// Configure Cloudinary
-cloudinary.config({
-cloud_name: cloudName,
-api_key: apiKey,
-api_secret: apiSecret,
-secure: true
-});
-cloudinary.api.ping()
-  .then(result => {
-    console.log('Cloudinary connection successful:', result);
-  })
-  .catch(error => {
-    console.error('Cloudinary connection failed:', {
-      message: error.message,
-      http_code: error.http_code,
-      details: error.error
-    });
-  });
-
-// Log configuration status without exposing secrets
-console.log('Cloudinary configuration loaded:', {
-  cloudNameLoaded: Boolean(cloudName),
-  apiKeyLoaded: Boolean(apiKey),
-  apiSecretLoaded: Boolean(apiSecret)
-});
-
+cloudinary.isConfigured = () => cloudinaryConfigured;
 
 module.exports = cloudinary;

@@ -1,9 +1,5 @@
-const API_HOST = window.location.hostname || "localhost";
-const isLocalHost =
-  API_HOST === "localhost" ||
-  API_HOST === "127.0.0.1" ||
-  /^(\d{1,3}\.){3}\d{1,3}$/.test(API_HOST);
-const API_BASE = isLocalHost ? `http://${API_HOST}:5000/api` : "/api";
+const BACKEND_URL = "https://shoptern-backend.vercel.app";
+const API_BASE = `${BACKEND_URL.replace(/\/+$/, "")}/api`;
 const CART_KEY = "shopturn_cart";
 const BUY_NOW_KEY = "shopturn_buy_now";
 

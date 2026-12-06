@@ -1,12 +1,18 @@
-require('dotenv').config();
+const path = require('path');
+require('dotenv').config({ path: path.resolve(__dirname, '.env') });
 
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 const User = require('./model/user');
+const { getMongoUri } = require('./config/db');
 
 async function resetAdminPassword() {
   try {
-    await mongoose.connect(process.env.MONGO_URI);
+    const mongoUri = getMongoUri();
+    if (!mongoUri) {
+      throw new Error('MONGO_URI (or MONGODB_URI) environment variable is not configured');
+    }
+    await mongoose.connect(mongoUri);
 
     const email = 'nishant@gmail.com';
     const newPassword = 'Shopturn@2026!';

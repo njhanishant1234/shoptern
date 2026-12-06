@@ -92,6 +92,11 @@ let imageUrl = req.body.imageUrl?.trim() || '';
 let imagePublicId = '';
 
 if (req.file?.buffer) {
+  if (!cloudinary.isConfigured()) {
+    return res.status(503).json({
+      message: 'Cloudinary is not configured on the server. Provide an imageUrl or configure Cloudinary credentials.'
+    });
+  }
   uploaded = await uploadToCloudinary(req.file.buffer);
   imageUrl = uploaded.secure_url;
   imagePublicId = uploaded.public_id;
@@ -121,7 +126,7 @@ return res.status(201).json({
 console.error('Create product error:', error.message);
 
 // Remove newly uploaded image if saving fails
-if (uploaded?.public_id) {
+if (uploaded?.public_id && cloudinary.isConfigured()) {
   try {
     await cloudinary.uploader.destroy(uploaded.public_id);
   } catch (cleanupError) {
@@ -305,6 +310,12 @@ if (req.file) {
     });
   }
 
+  if (!cloudinary.isConfigured()) {
+    return res.status(503).json({
+      message: 'Cloudinary is not configured on the server. Provide an imageUrl or configure Cloudinary credentials.'
+    });
+  }
+
   uploaded = await uploadToCloudinary(req.file.buffer);
 
   // Update URL fields
@@ -327,6 +338,7 @@ saved = true;
 
 // Delete the old Cloudinary image only after saving succeeds
 if (
+  cloudinary.isConfigured() &&
   uploaded?.public_id &&
   oldPublicId &&
   oldPublicId !== uploaded.public_id
@@ -351,7 +363,7 @@ return res.status(200).json({
 console.error('Update product error:', error.message);
 
 // If the database update failed, remove the newly uploaded image
-if (!saved && uploaded?.public_id) {
+if (!saved && uploaded?.public_id && cloudinary.isConfigured()) {
   try {
     await cloudinary.uploader.destroy(uploaded.public_id);
   } catch (cleanupError) {
@@ -403,7 +415,7 @@ await Product.deleteOne({ _id: product._id });
 const publicId =
   product.image?.public_id || product.imagePublicId || '';
 
-if (publicId) {
+if (publicId && cloudinary.isConfigured()) {
   try {
     await cloudinary.uploader.destroy(publicId);
   } catch (cleanupError) {

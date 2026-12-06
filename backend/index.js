@@ -1,8 +1,10 @@
 const express = require("express");
 const mongoose = require("mongoose");
 const cors = require("cors");
-require("dotenv").config();
+const path = require("path");
+require("dotenv").config({ path: path.resolve(__dirname, ".env") });
 
+const { getMongoUri } = require("./config/db");
 const authRoutes = require("./routes/authRoutes");
 const productRoutes = require("./routes/productRoutes");
 const orderRoutes = require("./routes/orderRoutes");
@@ -12,17 +14,17 @@ const analyticRoutes = require("./routes/analyticRoutes");
 const app = express();
 
 const PORT = process.env.PORT || 5000;
-const MONGO_URI = process.env.MONGO_URI || process.env.MONGODB_URI;
 
 let dbPromise = null;
 
 async function ensureDbConnected() {
   if (mongoose.connection.readyState === 1) return;
-  if (!MONGO_URI) {
-    throw new Error("MONGO_URI environment variable is not configured");
+  const mongoUri = getMongoUri();
+  if (!mongoUri) {
+    throw new Error("MONGO_URI (or MONGODB_URI) environment variable is not configured");
   }
   if (!dbPromise) {
-    dbPromise = mongoose.connect(MONGO_URI).catch((err) => {
+    dbPromise = mongoose.connect(mongoUri).catch((err) => {
       dbPromise = null;
       throw err;
     });
@@ -30,7 +32,49 @@ async function ensureDbConnected() {
   await dbPromise;
 }
 
-app.use(cors());
+const configuredOrigins = (process.env.FRONTEND_URL || process.env.CORS_ORIGIN || "")
+  .split(",")
+  .map((origin) => origin.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
+
+function isAllowedOrigin(origin) {
+  if (!origin) return true;
+  const normalized = origin.replace(/\/+$/, "");
+  if (configuredOrigins.includes(normalized)) return true;
+
+  try {
+    const { hostname, protocol } = new URL(normalized);
+    if (protocol !== "http:" && protocol !== "https:") return false;
+    if (
+      hostname === "localhost" ||
+      hostname === "127.0.0.1" ||
+      /^(\d{1,3}\.){3}\d{1,3}$/.test(hostname)
+    ) {
+      return true;
+    }
+    if (protocol === "https:" && hostname.endsWith(".vercel.app")) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+
+  return false;
+}
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (isAllowedOrigin(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error("Not allowed by CORS"));
+    },
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+    credentials: true,
+  })
+);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
