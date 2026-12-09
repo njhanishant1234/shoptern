@@ -18,8 +18,15 @@
       <span id="crumbName">Product</span>
     </nav>
 
-    <section id="productDetail" class="panel">
-      <p>Loading product details...</p>
+    <section id="productDetail" class="product-detail">
+      <div class="skeleton-box" style="height: 360px; border-radius: 12px;"></div>
+      <div>
+        <div class="skeleton-box" style="height: 22px; width: 32%; margin-bottom: 14px;"></div>
+        <div class="skeleton-box" style="height: 34px; width: 78%; margin-bottom: 14px;"></div>
+        <div class="skeleton-box" style="height: 30px; width: 36%; margin-bottom: 18px;"></div>
+        <div class="skeleton-box" style="height: 84px; width: 100%; margin-bottom: 22px;"></div>
+        <div class="skeleton-box" style="height: 44px; width: 72%;"></div>
+      </div>
     </section>
 
     <section class="reviews-section">
@@ -52,6 +59,8 @@
         <p id="reviewStatus" class="status-msg"></p>
       </form>
     </section>
+
+    <section id="recentlyViewedSection" class="recently-viewed-section" style="display: none; margin-top: 26px;"></section>
   </main>
 
   <script src="app.js"></script>

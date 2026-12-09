@@ -27,15 +27,22 @@ registerForm.addEventListener("submit", async (event) => {
     registerButton.textContent = "Creating account...";
     statusEl.textContent = "Registering your account...";
 
-    const response = await fetch(`${API_BASE}/auth/register`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, email, password }),
-    });
+    const { response, data } = await apiFetch(
+      `${API_BASE}/auth/register`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, email, password }),
+      },
+      15000
+    );
 
-    const data = await response.json();
     if (!response.ok) {
-      throw new Error(data.message || "Registration failed.");
+      throw new Error(data?.message || `Registration failed (HTTP ${response.status}).`);
+    }
+
+    if (!data?.token) {
+      throw new Error("Registration succeeded, but the backend did not return a token.");
     }
 
     localStorage.setItem("token", data.token);
@@ -49,8 +56,10 @@ registerForm.addEventListener("submit", async (event) => {
       })
     );
 
+    statusEl.textContent = "Account created! Redirecting...";
     const params = new URLSearchParams(window.location.search);
-    window.location.href = params.get("redirect") || "index.html";
+    const redirect = params.get("redirect");
+    window.location.href = isSafeRedirect(redirect) ? redirect : "index.html";
   } catch (error) {
     statusEl.textContent = error.message;
   } finally {

@@ -12,6 +12,7 @@ const formTitle = document.getElementById("formTitle");
 const productForm = document.getElementById("productForm");
 const editingProductId = document.getElementById("editingProductId");
 const imageUrlInput = document.getElementById("imageUrlInput");
+const galleryImagesInput = document.getElementById("galleryImagesInput");
 const uploadButton = document.getElementById("uploadButton");
 const cancelEditBtn = document.getElementById("cancelEditBtn");
 const preview = document.getElementById("preview");
@@ -126,11 +127,10 @@ imageUrlInput.addEventListener("input", () => {
 
 async function loadAnalytics() {
   try {
-    const res = await fetch(`${API_BASE}/analytics`, {
+    const { response: res, data } = await apiFetch(`${API_BASE}/analytics`, {
       headers: { Authorization: `Bearer ${token}` },
     });
-    const data = await res.json();
-    if (!res.ok) return;
+    if (!res.ok || !data) return;
 
     document.getElementById("statRevenue").textContent = formatPrice(data.totalRevenue || 0);
     document.getElementById("statOrders").textContent = data.totalOrders ?? 0;
@@ -143,10 +143,9 @@ async function loadAnalytics() {
 
 async function loadAdminProducts() {
   try {
-    const res = await fetch(`${API_BASE}/products`);
-    const products = await res.json();
+    const { response: res, data: products } = await apiFetch(`${API_BASE}/products`);
     if (!res.ok || !Array.isArray(products)) {
-      throw new Error("Could not load products.");
+      throw new Error(products?.message || "Could not load products.");
     }
 
     adminProducts = products;
@@ -181,7 +180,7 @@ function renderAdminProducts() {
           <td>
             ${
               imgUrl
-                ? `<img src="${escapeHTML(imgUrl)}" alt="" style="width:46px;height:46px;object-fit:contain;border-radius:8px;background:#151821;padding:4px;">`
+                ? `<img src="${escapeHTML(imgUrl)}" alt="" style="width:46px;height:46px;object-fit:contain;border-radius:8px;background:#151821;padding:4px;" onerror="this.style.display='none'">`
                 : "--"
             }
           </td>
@@ -217,10 +216,14 @@ function startEditProduct(id) {
   document.getElementById("name").value = product.name || "";
   document.getElementById("description").value = product.description || "";
   document.getElementById("price").value = product.price ?? 0;
+  document.getElementById("originalPrice").value = product.originalPrice > 0 ? product.originalPrice : "";
   document.getElementById("category").value = product.category || "";
   document.getElementById("stock").value = product.stock ?? 0;
   const imgUrl = getProductImage(product);
   imageUrlInput.value = imgUrl;
+  if (galleryImagesInput) {
+    galleryImagesInput.value = Array.isArray(product.images) ? product.images.join("\n") : "";
+  }
   renderPreview(imgUrl);
 
   formTitle.textContent = "Edit Product";
@@ -247,13 +250,20 @@ productForm.addEventListener("submit", async (e) => {
   e.preventDefault();
 
   const id = editingProductId.value.trim();
+  const rawOriginalPrice = document.getElementById("originalPrice")?.value.trim();
+  const galleryUrls = (galleryImagesInput?.value || "")
+    .split(/[\n,]+/)
+    .map((u) => u.trim())
+    .filter(Boolean);
   const payload = {
     name: document.getElementById("name").value.trim(),
     description: document.getElementById("description").value.trim(),
     price: Number(document.getElementById("price").value),
+    originalPrice: rawOriginalPrice ? Number(rawOriginalPrice) : 0,
     category: document.getElementById("category").value.trim(),
     stock: Number(document.getElementById("stock").value),
     imageUrl: imageUrlInput.value.trim(),
+    images: galleryUrls,
   };
 
   if (!payload.imageUrl) {
@@ -266,7 +276,7 @@ productForm.addEventListener("submit", async (e) => {
     const url = id ? `${API_BASE}/products/${encodeURIComponent(id)}` : `${API_BASE}/products`;
     const method = id ? "PUT" : "POST";
 
-    const res = await fetch(url, {
+    const { response: res, data } = await apiFetch(url, {
       method,
       headers: {
         "Content-Type": "application/json",
@@ -275,9 +285,8 @@ productForm.addEventListener("submit", async (e) => {
       body: JSON.stringify(payload),
     });
 
-    const data = await res.json();
     if (!res.ok) {
-      throw new Error(data.message || "Failed to save product.");
+      throw new Error(data?.message || "Failed to save product.");
     }
 
     showToast(id ? "Product updated!" : "Product created!");
@@ -291,31 +300,38 @@ productForm.addEventListener("submit", async (e) => {
 });
 
 async function deleteProduct(id) {
-  if (!confirm("Delete this product?")) return;
+  const confirmed = await showConfirmModal(
+    "Delete Product",
+    "Are you sure you want to permanently remove this product from your store?",
+    "Delete"
+  );
+  if (!confirmed) return;
+
   try {
-    const res = await fetch(`${API_BASE}/products/${encodeURIComponent(id)}`, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const data = await res.json();
+    const { response: res, data } = await apiFetch(
+      `${API_BASE}/products/${encodeURIComponent(id)}`,
+      {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
     if (!res.ok) {
-      throw new Error(data.message || "Failed to delete product.");
+      throw new Error(data?.message || "Failed to delete product.");
     }
     showToast("Product deleted");
     await Promise.all([loadAdminProducts(), loadAnalytics()]);
   } catch (err) {
-    alert(err.message);
+    showToast(err.message);
   }
 }
 
 async function loadAdminOrders() {
   try {
-    const res = await fetch(`${API_BASE}/orders`, {
+    const { response: res, data: orders } = await apiFetch(`${API_BASE}/orders`, {
       headers: { Authorization: `Bearer ${token}` },
     });
-    const orders = await res.json();
     if (!res.ok || !Array.isArray(orders)) {
-      throw new Error(orders.message || "Could not load orders.");
+      throw new Error(orders?.message || "Could not load orders.");
     }
 
     adminOrders = orders;
@@ -370,23 +386,25 @@ function renderAdminOrders() {
   ordersBody.querySelectorAll(".order-status-select").forEach((select) => {
     select.addEventListener("change", async () => {
       try {
-        const res = await fetch(`${API_BASE}/orders/${encodeURIComponent(select.dataset.id)}/status`, {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ status: select.value }),
-        });
-        const data = await res.json();
+        const { response: res, data } = await apiFetch(
+          `${API_BASE}/orders/${encodeURIComponent(select.dataset.id)}/status`,
+          {
+            method: "PUT",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ status: select.value }),
+          }
+        );
         if (!res.ok) {
-          throw new Error(data.message || "Could not update order status.");
+          throw new Error(data?.message || "Could not update order status.");
         }
         const targetOrder = adminOrders.find((o) => o._id === select.dataset.id);
         if (targetOrder) targetOrder.status = select.value;
         showToast(`Order updated to ${select.value}`);
       } catch (err) {
-        alert(err.message);
+        showToast(err.message);
         loadAdminOrders();
       }
     });
@@ -396,12 +414,11 @@ function renderAdminOrders() {
 async function loadAdminUsers() {
   try {
     usersBody.innerHTML = '<tr><td colspan="4">Loading users...</td></tr>';
-    const res = await fetch(`${API_BASE}/auth/users`, {
+    const { response: res, data: users } = await apiFetch(`${API_BASE}/auth/users`, {
       headers: { Authorization: `Bearer ${token}` },
     });
-    const users = await res.json();
     if (!res.ok || !Array.isArray(users)) {
-      throw new Error(users.message || "Could not load users.");
+      throw new Error(users?.message || "Could not load users.");
     }
 
     adminUsers = users;

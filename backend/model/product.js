@@ -17,6 +17,11 @@ const productSchema = new mongoose.Schema(
             required: true
         },
 
+        originalPrice: {
+            type: Number,
+            default: 0
+        },
+
         category: {
             type: String,
             required: true
@@ -31,6 +36,11 @@ const productSchema = new mongoose.Schema(
         imageUrl: {
             type: String,
             default: ''
+        },
+
+        images: {
+            type: [String],
+            default: []
         },
 
         image: {

@@ -14,7 +14,8 @@ const addOrderItems = async (req, res) => {
       totalAmount,
       address,
       shippingAddress,
-      paymentId
+      paymentId,
+      promoCode
     } = req.body;
 
     console.log('ORDER BODY:', JSON.stringify(req.body, null, 2));
@@ -164,7 +165,11 @@ const addOrderItems = async (req, res) => {
         calculatedTotal += price * quantity;
       }
 
-      // Use the calculated product total
+      // Use the calculated product total and apply valid promo code if provided
+      const normalizedPromo = String(promoCode || '').trim().toUpperCase();
+      if (normalizedPromo === 'WELCOME') {
+        calculatedTotal = calculatedTotal * 0.85;
+      }
       calculatedTotal = Number(calculatedTotal.toFixed(2));
 
       const order = new Order({

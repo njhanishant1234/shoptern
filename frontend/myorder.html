@@ -164,7 +164,7 @@
                   <strong style="font-size: 15px;">${escapeHTML(productName)}</strong>
                   <div style="font-size: 13px; color: var(--muted);">ID: ${escapeHTML(productId)}</div>
                   <div style="font-size: 13.5px; margin-top: 4px;">
-                    Qty: <strong>${quantity}</strong> &middot; Unit: ₹${price.toFixed(2)} &middot; Subtotal: <strong>₹${(price * quantity).toFixed(2)}</strong>
+                    Qty: <strong>${quantity}</strong> &middot; Unit: ${formatPrice(price)} &middot; Subtotal: <strong>${formatPrice(price * quantity)}</strong>
                   </div>
                 </div>
               </div>
@@ -179,7 +179,7 @@
               </div>
               <div class="order-meta-grid">
                 <div><strong>Customer</strong>${escapeHTML(address.fullName || 'N/A')}</div>
-                <div><strong>Total Amount</strong><span style="font-weight:800;color:var(--text);">₹${Number(order.totalAmount || 0).toFixed(2)}</span></div>
+                <div><strong>Total Amount</strong><span style="font-weight:800;color:var(--text);">${formatPrice(order.totalAmount || 0)}</span></div>
                 <div><strong>Payment</strong>${escapeHTML(order.paymentId || 'N/A')}</div>
                 <div><strong>Placed On</strong>${escapeHTML(orderDate)}</div>
                 <div><strong>Shipping To</strong>${escapeHTML(addressText || 'N/A')}</div>

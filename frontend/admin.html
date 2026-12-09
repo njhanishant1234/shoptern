@@ -19,15 +19,15 @@
           <span>+ Add Product</span>
         </button>
         <button type="button" id="btnManageProducts" class="admin-ctrl-btn is-active" data-tab="products" role="tab" aria-selected="true">
-          <span aria-hidden="true">&#128230;</span>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="m3.27 6.96 8.73 5.05 8.73-5.05"/><path d="M12 22.08V12"/></svg>
           <span>Manage Products</span>
         </button>
         <button type="button" id="btnManageOrders" class="admin-ctrl-btn" data-tab="orders" role="tab" aria-selected="false">
-          <span aria-hidden="true">&#128666;</span>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="1" y="3" width="15" height="13" rx="2"/><path d="M16 8h4l3 3v5h-7V8z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
           <span>Manage Orders</span>
         </button>
         <button type="button" id="btnUsersDirectory" class="admin-ctrl-btn" data-tab="users" role="tab" aria-selected="false">
-          <span aria-hidden="true">&#128101;</span>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
           <span>Users Directory</span>
         </button>
       </div>
@@ -82,6 +82,10 @@
             <input id="price" name="price" type="number" min="0" step="0.01" placeholder="0.00" required>
           </div>
           <div>
+            <label for="originalPrice">Original Price / MRP (₹)</label>
+            <input id="originalPrice" name="originalPrice" type="number" min="0" step="0.01" placeholder="Optional">
+          </div>
+          <div>
             <label for="stock">Stock</label>
             <input id="stock" name="stock" type="number" min="0" step="1" placeholder="0" required>
           </div>
@@ -90,6 +94,9 @@
             <input id="imageUrlInput" type="url" placeholder="https://...">
           </div>
         </div>
+
+        <label for="galleryImagesInput">Gallery Image URLs (optional, comma or newline separated)</label>
+        <textarea id="galleryImagesInput" style="min-height: 68px;" placeholder="https://.../angle1.jpg, https://.../angle2.jpg"></textarea>
 
         <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px;">
           <button type="button" id="uploadButton" class="btn-secondary">Upload Photo (Cloudinary)</button>

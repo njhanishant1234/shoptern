@@ -27,9 +27,9 @@ if (!token) {
 async function initCheckout() {
   let razorpayConfig = { enabled: false, keyId: "" };
   try {
-    const res = await fetch(`${API_BASE}/payment/config`);
-    if (res.ok) {
-      razorpayConfig = await res.json();
+    const { response: res, data } = await apiFetch(`${API_BASE}/payment/config`, {}, 8000);
+    if (res.ok && data) {
+      razorpayConfig = data;
     }
   } catch {
     // Fallback to COD only
@@ -37,6 +37,11 @@ async function initCheckout() {
 
   const subtotal = checkoutItems.reduce((sum, item) => sum + Number(item.price) * Number(item.qty), 0);
   const existingCartCount = getCartCount();
+  let appliedPromo = (localStorage.getItem(PROMO_KEY) || "").trim().toUpperCase();
+  if (appliedPromo !== "WELCOME") appliedPromo = "";
+
+  const getDiscountedTotal = () =>
+    appliedPromo === "WELCOME" ? Number((subtotal * 0.85).toFixed(2)) : subtotal;
 
   checkoutContainer.innerHTML = `
     <div class="two-col">
@@ -82,7 +87,7 @@ async function initCheckout() {
         </label>
 
         <button type="submit" id="placeOrderBtn" style="width: 100%; margin-top: 22px; padding: 12px;">
-          Place Order (${formatPrice(subtotal)})
+          Place Order (${formatPrice(getDiscountedTotal())})
         </button>
         <p id="status" class="status-msg" role="status"></p>
       </form>
@@ -110,13 +115,24 @@ async function initCheckout() {
         `
           )
           .join("")}
+        <div style="display:flex; gap:8px; margin: 14px 0 10px;">
+          <input type="text" id="promoCodeInput" placeholder="Promo code (e.g. WELCOME)" value="${escapeHTML(appliedPromo)}" style="margin-top:0; flex:1; padding:8px 12px; font-size:13px;">
+          <button type="button" id="applyPromoBtn" class="btn-secondary btn-sm">Apply</button>
+        </div>
+        <p id="promoFeedback" style="font-size:12.5px; margin:0 0 10px; color:${appliedPromo ? "var(--success)" : "var(--muted)"};">
+          ${appliedPromo ? "Promo code WELCOME applied (15% off)!" : ""}
+        </p>
+        <div class="summary-row" id="promoDiscountRow" style="display:${appliedPromo ? "flex" : "none"}; color:var(--success); font-weight:600;">
+          <span>Promo Discount (15%)</span>
+          <span id="promoDiscountAmount">-${formatPrice(subtotal - getDiscountedTotal())}</span>
+        </div>
         <div class="summary-row">
           <span>Shipping</span>
           <span style="color: var(--success); font-weight: 700;">Free</span>
         </div>
         <div class="summary-row summary-total">
           <span>Total</span>
-          <span>${formatPrice(subtotal)}</span>
+          <span id="checkoutTotalAmount">${formatPrice(getDiscountedTotal())}</span>
         </div>
       </div>
     </div>
@@ -125,6 +141,43 @@ async function initCheckout() {
   const form = document.getElementById("checkoutForm");
   const statusEl = document.getElementById("status");
   const submitBtn = document.getElementById("placeOrderBtn");
+  const promoInput = document.getElementById("promoCodeInput");
+  const promoFeedback = document.getElementById("promoFeedback");
+  const promoDiscountRow = document.getElementById("promoDiscountRow");
+  const promoDiscountAmount = document.getElementById("promoDiscountAmount");
+  const checkoutTotalAmount = document.getElementById("checkoutTotalAmount");
+
+  function syncPromoUI() {
+    const finalTotal = getDiscountedTotal();
+    const discount = Number((subtotal - finalTotal).toFixed(2));
+    if (promoDiscountRow) promoDiscountRow.style.display = discount > 0 ? "flex" : "none";
+    if (promoDiscountAmount) promoDiscountAmount.textContent = `-${formatPrice(discount)}`;
+    if (checkoutTotalAmount) checkoutTotalAmount.textContent = formatPrice(finalTotal);
+    if (submitBtn) submitBtn.textContent = `Place Order (${formatPrice(finalTotal)})`;
+  }
+
+  document.getElementById("applyPromoBtn")?.addEventListener("click", () => {
+    const code = (promoInput?.value || "").trim().toUpperCase();
+    if (code === "WELCOME") {
+      appliedPromo = "WELCOME";
+      localStorage.setItem(PROMO_KEY, "WELCOME");
+      if (promoFeedback) {
+        promoFeedback.style.color = "var(--success)";
+        promoFeedback.textContent = "Promo code WELCOME applied (15% off)!";
+      }
+    } else if (!code) {
+      appliedPromo = "";
+      localStorage.removeItem(PROMO_KEY);
+      if (promoFeedback) promoFeedback.textContent = "";
+    } else {
+      appliedPromo = "";
+      if (promoFeedback) {
+        promoFeedback.style.color = "var(--danger)";
+        promoFeedback.textContent = "Invalid code. Try WELCOME for 15% off.";
+      }
+    }
+    syncPromoUI();
+  });
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -143,10 +196,11 @@ async function initCheckout() {
       submitBtn.disabled = true;
       statusEl.textContent = "Processing your order...";
 
+      const finalTotal = getDiscountedTotal();
       if (paymentMethod === "RAZORPAY") {
-        await payWithRazorpay(subtotal, shippingAddress, razorpayConfig.keyId, statusEl, submitBtn);
+        await payWithRazorpay(finalTotal, shippingAddress, razorpayConfig.keyId, statusEl, submitBtn, appliedPromo);
       } else {
-        await submitOrder(shippingAddress, subtotal, "COD", statusEl);
+        await submitOrder(shippingAddress, finalTotal, "COD", statusEl, appliedPromo);
       }
     } catch (error) {
       statusEl.textContent = error.message;
@@ -155,23 +209,25 @@ async function initCheckout() {
   });
 }
 
-async function payWithRazorpay(amount, shippingAddress, keyId, statusEl, submitBtn) {
+async function payWithRazorpay(amount, shippingAddress, keyId, statusEl, submitBtn, promoCode = "") {
   if (!window.Razorpay) {
     throw new Error("Razorpay SDK failed to load. Try Cash on Delivery.");
   }
 
-  const orderRes = await fetch(`${API_BASE}/payment/order`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({ amount }),
-  });
+  const { response: orderRes, data: rpOrder } = await apiFetch(
+    `${API_BASE}/payment/order`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ amount }),
+    }
+  );
 
-  const rpOrder = await orderRes.json();
-  if (!orderRes.ok) {
-    throw new Error(rpOrder.message || "Could not initialize payment.");
+  if (!orderRes.ok || !rpOrder) {
+    throw new Error(rpOrder?.message || "Could not initialize payment.");
   }
 
   const options = {
@@ -188,19 +244,21 @@ async function payWithRazorpay(amount, shippingAddress, keyId, statusEl, submitB
     handler: async function (response) {
       try {
         statusEl.textContent = "Verifying payment...";
-        const verifyRes = await fetch(`${API_BASE}/payment/verify`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify(response),
-        });
-        const verifyData = await verifyRes.json();
+        const { response: verifyRes, data: verifyData } = await apiFetch(
+          `${API_BASE}/payment/verify`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify(response),
+          }
+        );
         if (!verifyRes.ok) {
-          throw new Error(verifyData.message || "Payment verification failed.");
+          throw new Error(verifyData?.message || "Payment verification failed.");
         }
-        await submitOrder(shippingAddress, amount, response.razorpay_payment_id, statusEl);
+        await submitOrder(shippingAddress, amount, response.razorpay_payment_id, statusEl, promoCode);
       } catch (err) {
         statusEl.textContent = err.message;
         submitBtn.disabled = false;
@@ -218,7 +276,7 @@ async function payWithRazorpay(amount, shippingAddress, keyId, statusEl, submitB
   rzp.open();
 }
 
-async function submitOrder(shippingAddress, totalAmount, paymentId, statusEl) {
+async function submitOrder(shippingAddress, totalAmount, paymentId, statusEl, promoCode = "") {
   const payload = {
     items: checkoutItems.map((item) => ({
       productId: item.productId,
@@ -228,9 +286,10 @@ async function submitOrder(shippingAddress, totalAmount, paymentId, statusEl) {
     totalAmount,
     shippingAddress,
     paymentId,
+    promoCode,
   };
 
-  const response = await fetch(`${API_BASE}/orders`, {
+  const { response, data } = await apiFetch(`${API_BASE}/orders`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -239,9 +298,8 @@ async function submitOrder(shippingAddress, totalAmount, paymentId, statusEl) {
     body: JSON.stringify(payload),
   });
 
-  const data = await response.json();
   if (!response.ok) {
-    throw new Error(data.message || "Failed to place order.");
+    throw new Error(data?.message || "Failed to place order.");
   }
 
   if (isBuyNow) {

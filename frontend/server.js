@@ -20,6 +20,11 @@ const MIME_TYPES = {
 
 const server = http.createServer((req, res) => {
   const rawPath = (req.url || "/").split("?")[0];
+  if (rawPath === "/favicon.ico") {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
   const requested = rawPath === "/" ? "index.html" : rawPath.replace(/^\/+/, "");
   const filePath = path.resolve(ROOT_DIR, requested);
 

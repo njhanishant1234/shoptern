@@ -17,17 +17,34 @@ const PORT = process.env.PORT || 5000;
 
 let dbPromise = null;
 
+mongoose.connection.on("disconnected", () => {
+  dbPromise = null;
+});
+
+mongoose.connection.on("error", () => {
+  dbPromise = null;
+});
+
 async function ensureDbConnected() {
   if (mongoose.connection.readyState === 1) return;
+
+  // Reset stale promise if connection dropped or is disconnecting
+  if (mongoose.connection.readyState === 0 || mongoose.connection.readyState === 3) {
+    dbPromise = null;
+  }
+
   const mongoUri = getMongoUri();
   if (!mongoUri) {
     throw new Error("MONGO_URI (or MONGODB_URI) environment variable is not configured");
   }
+
   if (!dbPromise) {
-    dbPromise = mongoose.connect(mongoUri).catch((err) => {
-      dbPromise = null;
-      throw err;
-    });
+    dbPromise = mongoose
+      .connect(mongoUri, { serverSelectionTimeoutMS: 8000 })
+      .catch((err) => {
+        dbPromise = null;
+        throw err;
+      });
   }
   await dbPromise;
 }
@@ -48,11 +65,18 @@ function isAllowedOrigin(origin) {
     if (
       hostname === "localhost" ||
       hostname === "127.0.0.1" ||
+      hostname === "::1" ||
+      hostname === "[::1]" ||
       /^(\d{1,3}\.){3}\d{1,3}$/.test(hostname)
     ) {
       return true;
     }
-    if (protocol === "https:" && hostname.endsWith(".vercel.app")) {
+    if (
+      protocol === "https:" &&
+      (hostname.endsWith(".vercel.app") ||
+        hostname.endsWith(".netlify.app") ||
+        hostname.endsWith(".github.io"))
+    ) {
       return true;
     }
   } catch {
@@ -68,7 +92,9 @@ app.use(
       if (isAllowedOrigin(origin)) {
         return callback(null, true);
       }
-      return callback(new Error("Not allowed by CORS"));
+      const err = new Error("Not allowed by CORS");
+      err.status = 403;
+      return callback(err);
     },
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
@@ -91,7 +117,7 @@ app.use("/api", async (req, res, next) => {
     next();
   } catch (error) {
     console.error("MongoDB connection error:", error.message);
-    res.status(500).json({ message: "Database connection failed" });
+    res.status(503).json({ message: "Database connection failed. Check MONGO_URI and database availability." });
   }
 });
 
@@ -102,6 +128,14 @@ app.use("/api/order", orderRoutes);
 app.use("/api/payment", paymentRoutes);
 app.use("/api/payments", paymentRoutes);
 app.use("/api/analytics", analyticRoutes);
+
+// Return JSON errors instead of default HTML error pages
+app.use((err, req, res, next) => {
+  const statusCode = err.status || err.statusCode || 500;
+  return res.status(statusCode).json({
+    message: err.message || "Internal server error",
+  });
+});
 
 if (require.main === module) {
   ensureDbConnected()

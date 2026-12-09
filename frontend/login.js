@@ -24,19 +24,23 @@ loginForm.addEventListener("submit", async function (event) {
     loginButton.textContent = "Logging in...";
     statusEl.textContent = "Checking your credentials...";
 
-    const response = await fetch(LOGIN_API, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password }),
-    });
-
-    const data = await response.json();
+    const { response, data } = await apiFetch(
+      LOGIN_API,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      },
+      15000
+    );
 
     if (!response.ok) {
-      throw new Error(data.message || "Invalid email or password.");
+      throw new Error(
+        data?.message || `Login failed (HTTP ${response.status}).`
+      );
     }
 
-    if (!data.token) {
+    if (!data?.token) {
       throw new Error("Login succeeded, but the backend did not return a token.");
     }
 
@@ -55,7 +59,7 @@ loginForm.addEventListener("submit", async function (event) {
 
     const params = new URLSearchParams(window.location.search);
     const redirect = params.get("redirect");
-    if (redirect) {
+    if (isSafeRedirect(redirect)) {
       window.location.href = redirect;
     } else if (data.role === "admin") {
       window.location.href = "admin.html";

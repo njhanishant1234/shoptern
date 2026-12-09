@@ -1,7 +1,107 @@
-const BACKEND_URL = "https://shoptern-backend.vercel.app";
-const API_BASE = `${BACKEND_URL.replace(/\/+$/, "")}/api`;
+const API_HOST = window.location.hostname || "localhost";
+const isLocalHost =
+  API_HOST === "localhost" ||
+  API_HOST === "127.0.0.1" ||
+  API_HOST === "::1" ||
+  API_HOST === "[::1]" ||
+  /^(\d{1,3}\.){3}\d{1,3}$/.test(API_HOST);
+const API_BASE = (
+  localStorage.getItem("shopturn_api_base") ||
+  (isLocalHost
+    ? `http://${API_HOST === "[::1]" || API_HOST === "::1" ? "localhost" : API_HOST}:5000/api`
+    : "/api")
+).replace(/\/+$/, "");
 const CART_KEY = "shopturn_cart";
 const BUY_NOW_KEY = "shopturn_buy_now";
+const WISHLIST_KEY = "shopturn_wishlist";
+const PROMO_KEY = "shopturn_promo";
+const THEME_KEY = "shopturn_theme";
+const RECENT_KEY = "shopturn_recently_viewed";
+
+function getSavedTheme() {
+  const saved = localStorage.getItem(THEME_KEY);
+  if (saved === "dark" || saved === "light") return saved;
+  return window.matchMedia?.("(prefers-color-scheme: dark)")?.matches ? "dark" : "light";
+}
+
+function getThemeIconSVG(theme) {
+  if (theme === "dark") {
+    return `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>`;
+  }
+  return `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>`;
+}
+
+function applyTheme(theme) {
+  const next = theme === "dark" ? "dark" : "light";
+  document.documentElement.setAttribute("data-theme", next);
+  if (document.body) {
+    document.body.classList.toggle("dark-mode", next === "dark");
+  }
+  const btn = document.getElementById("navThemeToggle");
+  if (btn) {
+    btn.innerHTML = getThemeIconSVG(next);
+    btn.setAttribute("aria-label", next === "dark" ? "Switch to light mode" : "Switch to dark mode");
+    btn.setAttribute("title", next === "dark" ? "Light mode" : "Dark mode");
+    btn.setAttribute("aria-pressed", String(next === "dark"));
+  }
+}
+
+function toggleTheme() {
+  const current = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+  const next = current === "dark" ? "light" : "dark";
+  localStorage.setItem(THEME_KEY, next);
+  applyTheme(next);
+  showToast(next === "dark" ? "Dark mode enabled" : "Light mode enabled");
+}
+
+applyTheme(getSavedTheme());
+
+function isSafeRedirect(target) {
+  if (!target || typeof target !== "string") return false;
+  const trimmed = target.trim();
+  if (!trimmed || trimmed.startsWith("//") || /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmed)) {
+    return false;
+  }
+  return true;
+}
+
+async function apiFetch(url, options = {}, timeoutMs = 15000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const response = await fetch(url, {
+      ...options,
+      signal: options.signal || controller.signal,
+    });
+    const text = await response.text();
+    let data = null;
+
+    if (text) {
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = null;
+      }
+    }
+
+    return { response, data, text };
+  } catch (error) {
+    if (error.name === "AbortError") {
+      throw new Error(
+        `Request timed out after ${Math.round(timeoutMs / 1000)}s. Make sure the backend server (${API_BASE}) is running and reachable.`
+      );
+    }
+    if (error instanceof TypeError) {
+      throw new Error(
+        `Cannot reach the backend server (${API_BASE}). Make sure your backend server is running.`
+      );
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 const STORE_CATEGORIES = [
   "Electronics",
@@ -12,6 +112,7 @@ const STORE_CATEGORIES = [
   "Beauty",
   "Sports",
   "Toys",
+  "Gifts",
 ];
 
 function getToken() {
@@ -149,6 +250,166 @@ function clearBuyNowItem() {
   localStorage.removeItem(BUY_NOW_KEY);
 }
 
+function getWishlist() {
+  try {
+    const raw = localStorage.getItem(WISHLIST_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveWishlist(list) {
+  localStorage.setItem(WISHLIST_KEY, JSON.stringify(list));
+  updateWishlistBadge();
+}
+
+function isWishlisted(productId) {
+  return getWishlist().some((item) => item.productId === productId);
+}
+
+function toggleWishlist(product) {
+  if (!product || !product._id) return false;
+  const list = getWishlist();
+  const idx = list.findIndex((item) => item.productId === product._id);
+  let added = false;
+
+  if (idx >= 0) {
+    list.splice(idx, 1);
+    showToast(`Removed "${product.name}" from wishlist`);
+  } else {
+    list.push({
+      productId: product._id,
+      name: product.name || "Product",
+      price: Number(product.price || 0),
+      imageUrl: getProductImage(product),
+      stock: Number(product.stock ?? 0),
+      category: product.category || "General",
+    });
+    added = true;
+    showToast(`Saved "${product.name}" to wishlist`);
+  }
+
+  saveWishlist(list);
+  return added;
+}
+
+function updateWishlistBadge() {
+  const badge = document.getElementById("navWishlistCount");
+  if (!badge) return;
+  const count = getWishlist().length;
+  badge.textContent = count;
+  badge.style.display = count > 0 ? "inline-flex" : "none";
+}
+
+function openWishlistDrawer() {
+  ensureWishlistDrawer();
+  renderWishlistDrawer();
+  document.getElementById("wishlistBackdrop")?.classList.add("open");
+  document.getElementById("wishlistDrawer")?.classList.add("open");
+}
+
+function closeWishlistDrawer() {
+  document.getElementById("wishlistBackdrop")?.classList.remove("open");
+  document.getElementById("wishlistDrawer")?.classList.remove("open");
+}
+
+function ensureWishlistDrawer() {
+  if (document.getElementById("wishlistDrawer")) return;
+
+  const backdrop = document.createElement("div");
+  backdrop.id = "wishlistBackdrop";
+  backdrop.className = "drawer-backdrop";
+  backdrop.addEventListener("click", closeWishlistDrawer);
+
+  const drawer = document.createElement("aside");
+  drawer.id = "wishlistDrawer";
+  drawer.className = "cart-drawer";
+  drawer.setAttribute("aria-label", "Wishlist drawer");
+  drawer.innerHTML = `
+    <div class="drawer-header">
+      <h3>Your Wishlist</h3>
+      <button type="button" id="closeWishlistBtn" class="btn-secondary btn-sm">Close</button>
+    </div>
+    <div class="drawer-body" id="wishlistBody"></div>
+    <div class="drawer-footer" id="wishlistFooter"></div>
+  `;
+
+  document.body.append(backdrop, drawer);
+  document.getElementById("closeWishlistBtn").addEventListener("click", closeWishlistDrawer);
+}
+
+function renderWishlistDrawer() {
+  const body = document.getElementById("wishlistBody");
+  const footer = document.getElementById("wishlistFooter");
+  if (!body || !footer) return;
+
+  const list = getWishlist();
+  if (list.length === 0) {
+    body.innerHTML = `
+      <div style="text-align:center; padding: 48px 16px; color: var(--muted);">
+        <p style="font-size: 16px; font-weight: 700; color: var(--text);">Your wishlist is empty</p>
+        <p style="font-size: 13.5px;">Tap the heart icon on any product to save it here.</p>
+      </div>
+    `;
+    footer.innerHTML = `<a href="index.html#catalog" class="btn" style="width:100%;">Explore Products</a>`;
+    return;
+  }
+
+  body.innerHTML = list
+    .map(
+      (item) => `
+      <div class="cart-item" data-id="${escapeHTML(item.productId)}">
+        ${
+          item.imageUrl
+            ? `<img src="${escapeHTML(item.imageUrl)}" alt="${escapeHTML(item.name)}" style="width:58px;height:58px;" onerror="this.style.display='none'">`
+            : ""
+        }
+        <div class="cart-item-info" style="min-width:130px;">
+          <a href="product.html?id=${encodeURIComponent(item.productId)}" style="font-weight:700;color:var(--text);text-decoration:none;font-size:14px;">
+            ${escapeHTML(item.name)}
+          </a>
+          <div style="font-size:13px;color:var(--primary);font-weight:700;">${formatPrice(item.price)}</div>
+          <div style="display:flex;gap:6px;margin-top:6px;align-items:center;">
+            <button type="button" class="btn-sm wl-add-cart">Add to Cart</button>
+            <button type="button" class="btn-danger btn-sm wl-remove">Remove</button>
+          </div>
+        </div>
+      </div>
+    `
+    )
+    .join("");
+
+  body.querySelectorAll(".cart-item").forEach((row) => {
+    const id = row.dataset.id;
+    const item = list.find((w) => w.productId === id);
+    row.querySelector(".wl-add-cart").addEventListener("click", () => {
+      if (!item) return;
+      addToCart({ _id: item.productId, name: item.name, price: item.price, imageUrl: item.imageUrl, stock: item.stock }, 1, false);
+    });
+    row.querySelector(".wl-remove").addEventListener("click", () => {
+      const next = getWishlist().filter((w) => w.productId !== id);
+      saveWishlist(next);
+      renderWishlistDrawer();
+      document.querySelectorAll(`.wishlist-btn[data-id="${CSS.escape(id)}"]`).forEach((btn) => {
+        btn.classList.remove("active");
+        btn.setAttribute("aria-pressed", "false");
+      });
+    });
+  });
+
+  footer.innerHTML = `<button type="button" id="clearWishlistBtn" class="btn-secondary" style="width:100%;">Clear Wishlist</button>`;
+  document.getElementById("clearWishlistBtn").addEventListener("click", () => {
+    saveWishlist([]);
+    renderWishlistDrawer();
+    document.querySelectorAll(".wishlist-btn.active").forEach((btn) => {
+      btn.classList.remove("active");
+      btn.setAttribute("aria-pressed", "false");
+    });
+  });
+}
+
 function getProductImage(product) {
   if (!product) return "";
   if (product.imageUrl) return product.imageUrl;
@@ -156,7 +417,206 @@ function getProductImage(product) {
     return product.image.url;
   }
   if (typeof product.image === "string") return product.image;
+  if (Array.isArray(product.images) && product.images.length > 0) {
+    return product.images[0];
+  }
   return "";
+}
+
+function getProductImages(product) {
+  if (!product) return [];
+  const raw = [];
+  if (Array.isArray(product.images)) {
+    raw.push(...product.images);
+  }
+  if (product.imageUrl) raw.push(product.imageUrl);
+  if (product.image && typeof product.image === "object" && product.image.url) {
+    raw.push(product.image.url);
+  }
+  if (typeof product.image === "string") raw.push(product.image);
+  return Array.from(
+    new Set(raw.map((u) => (typeof u === "string" ? u.trim() : "")).filter(Boolean))
+  );
+}
+
+function getRecentlyViewed() {
+  try {
+    const raw = localStorage.getItem(RECENT_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function recordRecentlyViewed(product) {
+  if (!product || !product._id) return;
+  const entry = {
+    _id: product._id,
+    name: product.name || "Product",
+    price: Number(product.price || 0),
+    originalPrice: Number(product.originalPrice || product.mrp || 0),
+    category: product.category || "General",
+    stock: Number(product.stock ?? 0),
+    rating: Number(product.rating || 0),
+    numReviews: Number(product.numReviews || 0),
+    imageUrl: getProductImage(product),
+    images: getProductImages(product),
+    viewedAt: Date.now(),
+  };
+  const next = [entry, ...getRecentlyViewed().filter((item) => item._id !== entry._id)].slice(0, 10);
+  localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+}
+
+function clearRecentlyViewed() {
+  localStorage.removeItem(RECENT_KEY);
+}
+
+function renderRecentlyViewedSection(containerId = "recentlyViewedSection", excludeId = "") {
+  const section = document.getElementById(containerId);
+  if (!section) return;
+
+  const items = getRecentlyViewed().filter((item) => !excludeId || item._id !== excludeId);
+  if (items.length === 0) {
+    section.style.display = "none";
+    section.innerHTML = "";
+    return;
+  }
+
+  section.style.display = "block";
+  section.innerHTML = `
+    <div class="catalog-header" style="margin-bottom: 14px;">
+      <div class="catalog-title-wrap">
+        <span class="section-accent-bar" aria-hidden="true"></span>
+        <h2 style="margin:0; font-size:22px;">Recently Viewed</h2>
+        <span class="result-count">${items.length} item${items.length === 1 ? "" : "s"}</span>
+      </div>
+      <button type="button" class="btn-secondary btn-sm" id="${containerId}ClearBtn">Clear History</button>
+    </div>
+    <div class="recent-strip">
+      ${items
+        .map(
+          (item) => `
+          <article class="recent-card">
+            <a class="recent-thumb" href="product.html?id=${encodeURIComponent(item._id)}">
+              ${
+                item.imageUrl
+                  ? `<img src="${escapeHTML(item.imageUrl)}" alt="${escapeHTML(item.name)}" loading="lazy" onerror="this.style.display='none'">`
+                  : `<span style="color:var(--muted);font-size:12px;">No Image</span>`
+              }
+            </a>
+            <div class="recent-info">
+              <span class="recent-cat">${escapeHTML(item.category || "General")}</span>
+              <a class="recent-title" href="product.html?id=${encodeURIComponent(item._id)}">${escapeHTML(item.name)}</a>
+              <div class="recent-bottom">
+                <span class="product-price" style="font-size:15px;">${formatPrice(item.price)}</span>
+                <button type="button" class="btn-sm recent-add-btn" data-id="${escapeHTML(item._id)}" ${Number(item.stock ?? 0) > 0 ? "" : "disabled"}>
+                  ${Number(item.stock ?? 0) > 0 ? "+ Cart" : "Sold Out"}
+                </button>
+              </div>
+            </div>
+          </article>
+        `
+        )
+        .join("")}
+    </div>
+  `;
+
+  document.getElementById(`${containerId}ClearBtn`)?.addEventListener("click", () => {
+    clearRecentlyViewed();
+    renderRecentlyViewedSection(containerId, excludeId);
+    showToast("Recently viewed history cleared");
+  });
+
+  section.querySelectorAll(".recent-add-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = items.find((i) => i._id === btn.dataset.id);
+      if (target) addToCart(target, 1, true);
+    });
+  });
+}
+
+function getProductSkeletonsHTML(count = 5) {
+  return Array.from({ length: count })
+    .map(
+      () => `
+      <div class="product-card skeleton-card" aria-hidden="true">
+        <div class="skeleton-box" style="height: 185px; margin-bottom: 12px;"></div>
+        <div class="skeleton-box" style="height: 14px; width: 42%; margin-bottom: 10px;"></div>
+        <div class="skeleton-box" style="height: 17px; width: 82%; margin-bottom: 8px;"></div>
+        <div class="skeleton-box" style="height: 20px; width: 48%; margin-bottom: 14px;"></div>
+        <div class="skeleton-box" style="height: 38px; border-radius: 999px;"></div>
+      </div>
+    `
+    )
+    .join("");
+}
+
+function openQuickViewModal(product) {
+  if (!product) return;
+  const images = getProductImages(product);
+  const mainImg = images[0] || "";
+  const stock = Number(product.stock ?? 0);
+  const inStock = stock > 0;
+  const price = Number(product.price || 0);
+  const originalPrice = Number(product.originalPrice || product.mrp || 0);
+  const hasDiscount = Number.isFinite(originalPrice) && originalPrice > price;
+
+  let backdrop = document.getElementById("quickViewBackdrop");
+  if (!backdrop) {
+    backdrop = document.createElement("div");
+    backdrop.id = "quickViewBackdrop";
+    backdrop.className = "info-modal-backdrop";
+    backdrop.innerHTML = `<div class="info-modal quick-view-modal" role="dialog" aria-modal="true" aria-label="Product quick view"></div>`;
+    document.body.appendChild(backdrop);
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop) backdrop.classList.remove("open");
+    });
+  }
+
+  const modal = backdrop.querySelector(".quick-view-modal");
+  modal.innerHTML = `
+    <div class="qv-grid">
+      <div class="qv-media">
+        ${
+          mainImg
+            ? `<img src="${escapeHTML(mainImg)}" alt="${escapeHTML(product.name)}">`
+            : `<span style="color:var(--muted);">No Image</span>`
+        }
+      </div>
+      <div class="qv-body">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+          <span class="product-category">${escapeHTML(product.category || "Featured")}</span>
+          <button type="button" id="qvCloseBtn" class="btn-secondary btn-sm" aria-label="Close quick view">Close</button>
+        </div>
+        <h3 style="margin:6px 0 8px;font-size:21px;">${escapeHTML(product.name)}</h3>
+        <div class="product-price-row" style="margin-bottom:10px;">
+          <span class="product-price" style="font-size:22px;">${formatPrice(price)}</span>
+          ${hasDiscount ? `<span class="product-mrp">${formatPrice(originalPrice)}</span>` : ""}
+          <span class="${!inStock ? "stock-out" : stock <= 5 ? "stock-low" : "stock-ok"}">
+            ${!inStock ? "Out of Stock" : stock <= 5 ? `Only ${stock} left` : "In Stock"}
+          </span>
+        </div>
+        <p style="font-size:13.5px;color:var(--text-secondary);line-height:1.6;max-height:110px;overflow-y:auto;margin:0 0 16px;">
+          ${escapeHTML(product.description || "High-quality Shopturn essential with fast shipping.")}
+        </p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button type="button" id="qvAddCartBtn" ${inStock ? "" : "disabled"}>${inStock ? "Add to Cart" : "Out of Stock"}</button>
+          <a href="product.html?id=${encodeURIComponent(product._id)}" class="btn btn-secondary">Full Details</a>
+        </div>
+      </div>
+    </div>
+  `;
+
+  document.getElementById("qvCloseBtn")?.addEventListener("click", () => {
+    backdrop.classList.remove("open");
+  });
+  document.getElementById("qvAddCartBtn")?.addEventListener("click", () => {
+    addToCart(product, 1, true);
+    backdrop.classList.remove("open");
+  });
+
+  backdrop.classList.add("open");
 }
 
 function formatPrice(amount) {
@@ -319,14 +779,22 @@ function renderCartDrawer() {
   });
 }
 
-function getLogoBagSVG(color = "#1d63f0", innerColor = "#ffffff") {
+function getLogoBagSVG(color = "#2563eb", innerColor = "#ffffff") {
   return `
-    <svg width="38" height="38" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <path d="M13 13V10.5C13 6.91 15.91 4 19.5 4H20.5C24.09 4 27 6.91 27 10.5V13" stroke="${color}" stroke-width="3" stroke-linecap="round"/>
-      <rect x="6" y="12" width="28" height="24" rx="5.5" fill="${color}"/>
-      <circle cx="14.5" cy="17.5" r="1.6" fill="${innerColor}"/>
-      <circle cx="25.5" cy="17.5" r="1.6" fill="${innerColor}"/>
-      <path d="M13.5 23.5C15.4 27.2 24.6 27.2 26.5 23.5" stroke="${innerColor}" stroke-width="2.6" stroke-linecap="round"/>
+    <svg width="40" height="40" viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <defs>
+        <linearGradient id="shopturnBagGrad" x1="8" y1="12" x2="36" y2="40" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#60a5fa"/>
+          <stop offset="45%" stop-color="${color}"/>
+          <stop offset="100%" stop-color="#1e40af"/>
+        </linearGradient>
+      </defs>
+      <path d="M15 14V11C15 7.13 18.13 4 22 4C25.87 4 29 7.13 29 11V14" stroke="#1d4ed8" stroke-width="3.2" stroke-linecap="round"/>
+      <rect x="7" y="13" width="30" height="26" rx="8" fill="url(#shopturnBagGrad)"/>
+      <rect x="9" y="15" width="26" height="5" rx="2.5" fill="rgba(255,255,255,0.18)"/>
+      <circle cx="15" cy="18" r="1.6" fill="#1e3a8a"/>
+      <circle cx="29" cy="18" r="1.6" fill="#1e3a8a"/>
+      <text x="22" y="32" text-anchor="middle" fill="${innerColor}" font-family="Plus Jakarta Sans, Arial, sans-serif" font-size="17" font-weight="800">S</text>
     </svg>
   `;
 }
@@ -357,6 +825,49 @@ function openInfoModal(title, bodyHtml) {
   document.getElementById("infoModalTitle").textContent = title;
   document.getElementById("infoModalBody").innerHTML = bodyHtml;
   backdrop.classList.add("open");
+}
+
+function showConfirmModal(title, message, confirmLabel = "Confirm") {
+  return new Promise((resolve) => {
+    let backdrop = document.getElementById("confirmModalBackdrop");
+    if (!backdrop) {
+      backdrop = document.createElement("div");
+      backdrop.id = "confirmModalBackdrop";
+      backdrop.className = "info-modal-backdrop";
+      backdrop.innerHTML = `
+        <div class="info-modal" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle" style="max-width:420px;">
+          <h3 id="confirmModalTitle" style="margin:0 0 8px;font-size:18px;"></h3>
+          <p id="confirmModalMessage" style="margin:0 0 18px;font-size:14px;color:var(--text-secondary);"></p>
+          <div style="display:flex;justify-content:flex-end;gap:10px;">
+            <button type="button" id="confirmCancelBtn" class="btn-secondary btn-sm">Cancel</button>
+            <button type="button" id="confirmOkBtn" class="btn-danger btn-sm"></button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(backdrop);
+    }
+
+    document.getElementById("confirmModalTitle").textContent = title;
+    document.getElementById("confirmModalMessage").textContent = message;
+    const okBtn = document.getElementById("confirmOkBtn");
+    const cancelBtn = document.getElementById("confirmCancelBtn");
+    okBtn.textContent = confirmLabel;
+
+    const cleanup = (result) => {
+      backdrop.classList.remove("open");
+      okBtn.onclick = null;
+      cancelBtn.onclick = null;
+      backdrop.onclick = null;
+      resolve(result);
+    };
+
+    okBtn.onclick = () => cleanup(true);
+    cancelBtn.onclick = () => cleanup(false);
+    backdrop.onclick = (e) => {
+      if (e.target === backdrop) cleanup(false);
+    };
+    backdrop.classList.add("open");
+  });
 }
 
 const INFO_PAGES = {
@@ -502,6 +1013,7 @@ function renderNavbar(activePage = "") {
             Cart (<span id="navCartCount" data-mode="inline">${cartCount}</span>)
           </button>
           <a href="login.html" class="admin-nav-link ${activePage === "login" ? "active" : ""}">Login</a>
+          <a href="register.html" class="admin-nav-link ${activePage === "register" ? "active" : ""}">Register</a>
         </nav>
       </div>
     `;
@@ -545,11 +1057,13 @@ function renderNavbar(activePage = "") {
     return;
   }
 
+  const wishlistCount = getWishlist().length;
+
   header.className = "navbar";
   header.innerHTML = `
     <div class="nav-inner">
       <a href="index.html" class="brand">
-        <span class="brand-bag">${getLogoBagSVG("#1d63f0", "#ffffff")}</span>
+        <span class="brand-bag">${getLogoBagSVG("#2563eb", "#ffffff")}</span>
         <span class="brand-text-group">
           <span class="brand-name">Shop<span>turn</span></span>
           <span class="brand-tagline">Shop Smart &bull; Live Better</span>
@@ -557,7 +1071,10 @@ function renderNavbar(activePage = "") {
       </a>
 
       <nav class="nav-links" aria-label="Main navigation">
-        <a href="index.html" class="${activePage === "shop" ? "active" : ""}">Home</a>
+        <a href="index.html" class="${activePage === "shop" ? "active" : ""}">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3.2 3 10.6V21a1 1 0 0 0 1 1h5.5v-6.5h5V22H20a1 1 0 0 0 1-1V10.6L12 3.2z"/></svg>
+          <span>Home</span>
+        </a>
 
         <div class="nav-dropdown">
           <a href="index.html#catalog" class="nav-dropdown-trigger">
@@ -565,7 +1082,8 @@ function renderNavbar(activePage = "") {
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg>
           </a>
           <div class="nav-dropdown-menu">
-            <a href="index.html#catalog">Featured Products</a>
+            <a href="index.html#catalog">Trending Products</a>
+            <a href="index.html?sort=popular#catalog">Most Popular</a>
             <a href="index.html?sort=newest#catalog">New Arrivals</a>
             <a href="index.html?sort=price_asc#catalog">Best Value</a>
             <a href="cart.html">Shopping Cart</a>
@@ -605,22 +1123,45 @@ function renderNavbar(activePage = "") {
         <input
           type="search"
           id="navSearchInput"
-          placeholder="Search products..."
+          placeholder="Search products, categories..."
           aria-label="Search products"
+          autocomplete="off"
         >
+        <div id="navSearchSuggestions" class="nav-search-suggestions" role="listbox" aria-label="Search suggestions"></div>
       </div>
 
       <div class="nav-actions">
+        <button type="button" id="navThemeToggle" class="cart-icon-btn theme-toggle-btn" aria-label="Toggle dark mode" title="Toggle dark mode">
+          ${getThemeIconSVG(getSavedTheme())}
+        </button>
+
+        <button type="button" id="navWishlistTrigger" class="cart-icon-btn" aria-label="Wishlist" title="Wishlist">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+          <span id="navWishlistCount" class="cart-badge" style="display:${wishlistCount > 0 ? "inline-flex" : "none"};">${wishlistCount}</span>
+        </button>
+
+        <button type="button" id="navCartTrigger" class="cart-icon-btn" aria-label="Shopping cart" title="Cart">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg>
+          <span id="navCartCount" class="cart-badge" style="display:${cartCount > 0 ? "inline-flex" : "none"};">${cartCount}</span>
+        </button>
+
         ${
           token
-            ? `<span class="nav-user-chip">
-                 <span class="user-avatar">${escapeHTML(initials)}</span>
-                 <span>${escapeHTML(user?.name || "Account")}</span>
-               </span>
-               <button type="button" id="navLogoutBtn" class="nav-logout-btn">Logout</button>`
+            ? `<div class="nav-dropdown user-dropdown">
+                 <button type="button" class="nav-user-chip" aria-label="Account menu">
+                   <span class="user-avatar">${escapeHTML(initials)}</span>
+                   <span>Hi, ${escapeHTML((user?.name || "Account").split(" ")[0])}</span>
+                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m6 9 6 6 6-6"/></svg>
+                 </button>
+                 <div class="nav-dropdown-menu" style="left:auto; right:0;">
+                   <a href="myorder.html">My Orders</a>
+                   ${adminUser ? `<a href="admin.html">Admin Dashboard</a>` : ""}
+                   <button type="button" id="navLogoutBtn">Logout</button>
+                 </div>
+               </div>`
             : `<div class="nav-auth-group">
                  <span class="nav-auth-icon" aria-hidden="true">
-                   <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/></svg>
+                   <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/></svg>
                  </span>
                  <div class="nav-auth-links">
                    <a href="login.html">Login /</a>
@@ -628,16 +1169,14 @@ function renderNavbar(activePage = "") {
                  </div>
                </div>`
         }
-
-        <button type="button" id="navCartTrigger" class="cart-icon-btn" aria-label="Shopping cart">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg>
-          <span id="navCartCount" class="cart-badge" style="display:${cartCount > 0 ? "inline-flex" : "none"};">${cartCount}</span>
-        </button>
       </div>
     </div>
   `;
 
   document.getElementById("navLogoutBtn")?.addEventListener("click", logout);
+  document.getElementById("navThemeToggle")?.addEventListener("click", toggleTheme);
+  document.getElementById("navWishlistTrigger")?.addEventListener("click", openWishlistDrawer);
+  applyTheme(getSavedTheme());
 
   document.getElementById("navAboutLink")?.addEventListener("click", (e) => {
     e.preventDefault();
@@ -682,6 +1221,31 @@ function renderNavbar(activePage = "") {
       }
     });
   });
+
+  header.querySelectorAll(".nav-user-chip, button.nav-dropdown-trigger").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const parent = btn.closest(".nav-dropdown");
+      if (!parent) return;
+      const wasOpen = parent.classList.contains("open");
+      header.querySelectorAll(".nav-dropdown.open").forEach((d) => d.classList.remove("open"));
+      if (!wasOpen) parent.classList.add("open");
+    });
+  });
+
+  if (!window.__shopturnDropdownDismissBound) {
+    window.__shopturnDropdownDismissBound = true;
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest(".nav-dropdown")) {
+        document.querySelectorAll(".nav-dropdown.open").forEach((d) => d.classList.remove("open"));
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        document.querySelectorAll(".nav-dropdown.open").forEach((d) => d.classList.remove("open"));
+      }
+    });
+  }
 
   ensureCartDrawer();
   renderFooter();

@@ -11,6 +11,60 @@ const reviewStatus = document.getElementById("reviewStatus");
 
 let currentProduct = null;
 
+function openImageLightbox(images, startIndex = 0, altText = "Product image") {
+  if (!Array.isArray(images) || images.length === 0) return;
+  let idx = Math.max(0, Math.min(images.length - 1, startIndex));
+
+  let backdrop = document.getElementById("galleryLightboxBackdrop");
+  if (!backdrop) {
+    backdrop = document.createElement("div");
+    backdrop.id = "galleryLightboxBackdrop";
+    backdrop.className = "info-modal-backdrop lightbox-backdrop";
+    backdrop.innerHTML = `
+      <div class="lightbox-dialog" role="dialog" aria-modal="true" aria-label="Product image zoom">
+        <button type="button" id="lightboxCloseBtn" class="lightbox-close" aria-label="Close zoom">&times;</button>
+        <button type="button" id="lightboxPrevBtn" class="lightbox-nav prev" aria-label="Previous image">&#8249;</button>
+        <img id="lightboxImg" src="" alt="">
+        <button type="button" id="lightboxNextBtn" class="lightbox-nav next" aria-label="Next image">&#8250;</button>
+        <div id="lightboxCounter" class="lightbox-counter"></div>
+      </div>
+    `;
+    document.body.appendChild(backdrop);
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop) backdrop.classList.remove("open");
+    });
+    document.getElementById("lightboxCloseBtn")?.addEventListener("click", () => {
+      backdrop.classList.remove("open");
+    });
+  }
+
+  const imgEl = document.getElementById("lightboxImg");
+  const prevBtn = document.getElementById("lightboxPrevBtn");
+  const nextBtn = document.getElementById("lightboxNextBtn");
+  const counterEl = document.getElementById("lightboxCounter");
+
+  function renderSlide() {
+    imgEl.src = images[idx];
+    imgEl.alt = altText;
+    const multi = images.length > 1;
+    prevBtn.style.display = multi ? "inline-flex" : "none";
+    nextBtn.style.display = multi ? "inline-flex" : "none";
+    counterEl.textContent = `${idx + 1} / ${images.length}`;
+  }
+
+  prevBtn.onclick = () => {
+    idx = (idx - 1 + images.length) % images.length;
+    renderSlide();
+  };
+  nextBtn.onclick = () => {
+    idx = (idx + 1) % images.length;
+    renderSlide();
+  };
+
+  renderSlide();
+  backdrop.classList.add("open");
+}
+
 async function loadProduct() {
   if (!productId) {
     detailEl.innerHTML = `<p class="error-msg">Missing product ID.</p>`;
@@ -18,37 +72,83 @@ async function loadProduct() {
   }
 
   try {
-    const response = await fetch(`${API_BASE}/products/${encodeURIComponent(productId)}`);
-    const product = await response.json();
+    const { response, data: product } = await apiFetch(
+      `${API_BASE}/products/${encodeURIComponent(productId)}`
+    );
 
-    if (!response.ok) {
-      throw new Error(product.message || "Product not found.");
+    if (!response.ok || !product) {
+      throw new Error(product?.message || "Product not found.");
     }
 
     currentProduct = product;
+    recordRecentlyViewed(product);
+    renderRecentlyViewedSection("recentlyViewedSection", product._id);
+
     document.title = `${product.name} — Shopturn`;
     document.getElementById("crumbCategory").textContent = product.category || "General";
     document.getElementById("crumbName").textContent = product.name || "Product";
 
-    const imgUrl = getProductImage(product);
+    const images = getProductImages(product);
+    const mainImg = images[0] || "";
     const stock = Number(product.stock ?? 0);
     const inStock = stock > 0;
     const stockClass = !inStock ? "stock-out" : stock <= 5 ? "stock-low" : "stock-ok";
     const stockText = !inStock ? "Currently Out of Stock" : `In Stock (${stock} available)`;
 
+    const price = Number(product.price || 0);
+    const originalPrice = Number(product.originalPrice || product.mrp || 0);
+    const hasDiscount = Number.isFinite(originalPrice) && originalPrice > price;
+    const discountPct = hasDiscount ? Math.round(((originalPrice - price) / originalPrice) * 100) : 0;
+    const wishlisted = isWishlisted(product._id);
+
     detailEl.className = "product-detail";
     detailEl.innerHTML = `
-      <div class="detail-img-box">
+      <div class="gallery-wrap">
+        <div class="detail-img-box gallery-stage">
+          ${
+            mainImg
+              ? `<img id="galleryMainImg" src="${escapeHTML(mainImg)}" alt="${escapeHTML(product.name)}">`
+              : `<span style="color:var(--muted);">No image available</span>`
+          }
+          ${
+            images.length > 1
+              ? `<button type="button" id="galleryPrevBtn" class="gallery-arrow prev" aria-label="Previous photo">&#8249;</button>
+                 <button type="button" id="galleryNextBtn" class="gallery-arrow next" aria-label="Next photo">&#8250;</button>
+                 <span id="galleryCounter" class="gallery-counter">1 / ${images.length}</span>`
+              : ""
+          }
+          ${
+            mainImg
+              ? `<button type="button" id="galleryZoomBtn" class="gallery-zoom-btn" aria-label="Zoom product image" title="Zoom image">
+                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6"/><path d="M8 11h6"/></svg>
+                 </button>`
+              : ""
+          }
+        </div>
         ${
-          imgUrl
-            ? `<img src="${escapeHTML(imgUrl)}" alt="${escapeHTML(product.name)}">`
-            : `<span style="color:var(--muted);">No image available</span>`
+          images.length > 0
+            ? `<div class="gallery-thumbs" id="galleryThumbs">
+                 ${images
+                   .map(
+                     (url, i) => `
+                   <button type="button" class="gallery-thumb ${i === 0 ? "active" : ""}" data-index="${i}" aria-label="View image ${i + 1}">
+                     <img src="${escapeHTML(url)}" alt="${escapeHTML(product.name)} thumbnail ${i + 1}">
+                   </button>
+                 `
+                   )
+                   .join("")}
+               </div>`
+            : ""
         }
       </div>
       <div>
         <span class="product-category">${escapeHTML(product.category || "General")}</span>
         <h1 style="font-size: 28px; margin-bottom: 10px;">${escapeHTML(product.name)}</h1>
-        <p class="product-price" style="font-size: 28px; margin: 10px 0;">${formatPrice(product.price)}</p>
+        <div class="product-price-row" style="margin: 10px 0 12px;">
+          <span class="product-price" style="font-size: 28px;">${formatPrice(price)}</span>
+          ${hasDiscount ? `<span class="product-mrp" style="font-size: 16px;">${formatPrice(originalPrice)}</span>` : ""}
+          ${discountPct > 0 ? `<span class="discount-badge" style="position:static;">-${discountPct}% OFF</span>` : ""}
+        </div>
         <span class="${stockClass}">${stockText}</span>
 
         <p style="margin-top: 18px; color: var(--text-secondary); line-height: 1.7;">
@@ -63,14 +163,51 @@ async function loadProduct() {
           </div>
           <button type="button" id="addToCartBtn" ${inStock ? "" : "disabled"}>Add to Cart</button>
           <button type="button" id="buyNowBtn" class="btn-dark" ${inStock ? "" : "disabled"}>Buy Now</button>
+          <button type="button" id="detailWishlistBtn" class="btn-secondary detail-wishlist-btn ${wishlisted ? "active" : ""}" aria-pressed="${wishlisted}">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="${wishlisted ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+            <span>${wishlisted ? "Wishlisted" : "Wishlist"}</span>
+          </button>
         </div>
 
         <div style="margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--border); font-size: 13.5px; color: var(--muted);">
-          <div>&#10003; Free delivery on all orders</div>
+          <div>&#10003; Free delivery on orders above &#8377;999</div>
           <div>&#10003; Cash on Delivery &amp; secure online checkout</div>
         </div>
       </div>
     `;
+
+    // Gallery interactivity
+    let activeImgIdx = 0;
+    const mainImgEl = document.getElementById("galleryMainImg");
+    const counterEl = document.getElementById("galleryCounter");
+    const thumbBtns = detailEl.querySelectorAll(".gallery-thumb");
+
+    function setActiveImage(nextIdx) {
+      if (images.length === 0) return;
+      activeImgIdx = (nextIdx + images.length) % images.length;
+      if (mainImgEl) mainImgEl.src = images[activeImgIdx];
+      if (counterEl) counterEl.textContent = `${activeImgIdx + 1} / ${images.length}`;
+      thumbBtns.forEach((btn, i) => btn.classList.toggle("active", i === activeImgIdx));
+    }
+
+    thumbBtns.forEach((btn) => {
+      btn.addEventListener("click", () => setActiveImage(Number(btn.dataset.index || 0)));
+    });
+    document.getElementById("galleryPrevBtn")?.addEventListener("click", () => setActiveImage(activeImgIdx - 1));
+    document.getElementById("galleryNextBtn")?.addEventListener("click", () => setActiveImage(activeImgIdx + 1));
+    document.getElementById("galleryZoomBtn")?.addEventListener("click", () => openImageLightbox(images, activeImgIdx, product.name));
+    mainImgEl?.addEventListener("click", () => openImageLightbox(images, activeImgIdx, product.name));
+
+    const detailWishlistBtn = document.getElementById("detailWishlistBtn");
+    detailWishlistBtn?.addEventListener("click", () => {
+      const saved = toggleWishlist(currentProduct);
+      detailWishlistBtn.classList.toggle("active", saved);
+      detailWishlistBtn.setAttribute("aria-pressed", String(saved));
+      const svg = detailWishlistBtn.querySelector("svg");
+      const label = detailWishlistBtn.querySelector("span");
+      if (svg) svg.setAttribute("fill", saved ? "currentColor" : "none");
+      if (label) label.textContent = saved ? "Wishlisted" : "Wishlist";
+    });
 
     const qtyInput = document.getElementById("qtyInput");
     const qtyDecBtn = document.getElementById("qtyDecBtn");
@@ -104,8 +241,9 @@ async function loadProduct() {
 async function loadReviews() {
   if (!productId) return;
   try {
-    const response = await fetch(`${API_BASE}/products/${encodeURIComponent(productId)}/reviews`);
-    const reviews = await response.json();
+    const { response, data: reviews } = await apiFetch(
+      `${API_BASE}/products/${encodeURIComponent(productId)}/reviews`
+    );
 
     if (!response.ok || !Array.isArray(reviews)) {
       reviewsListEl.innerHTML = "<p>Could not load reviews.</p>";
@@ -155,18 +293,20 @@ reviewForm.addEventListener("submit", async (e) => {
 
   try {
     reviewStatus.textContent = "Submitting review...";
-    const response = await fetch(`${API_BASE}/products/${encodeURIComponent(productId)}/reviews`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ rating, comment }),
-    });
+    const { response, data } = await apiFetch(
+      `${API_BASE}/products/${encodeURIComponent(productId)}/reviews`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ rating, comment }),
+      }
+    );
 
-    const data = await response.json();
     if (!response.ok) {
-      throw new Error(data.message || "Could not submit review.");
+      throw new Error(data?.message || "Could not submit review.");
     }
 
     reviewStatus.textContent = "Review submitted!";

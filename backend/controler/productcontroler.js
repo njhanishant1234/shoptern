@@ -1,7 +1,29 @@
 const Product = require('../model/product');
 const Review = require('../model/review');
+const Order = require('../model/order');
 const cloudinary = require('../config/cloudinary');
 const streamifier = require('streamifier');
+
+const parseGalleryImages = (rawImages, primaryUrl = '') => {
+  let list = [];
+  if (Array.isArray(rawImages)) {
+    list = rawImages;
+  } else if (typeof rawImages === 'string' && rawImages.trim()) {
+    try {
+      const parsed = JSON.parse(rawImages);
+      list = Array.isArray(parsed) ? parsed : rawImages.split(/[\n,]+/);
+    } catch {
+      list = rawImages.split(/[\n,]+/);
+    }
+  }
+  const normalized = list
+    .map((item) => (typeof item === 'string' ? item.trim() : ''))
+    .filter(Boolean);
+  if (primaryUrl && !normalized.includes(primaryUrl)) {
+    normalized.unshift(primaryUrl);
+  }
+  return Array.from(new Set(normalized));
+};
 
 // ==========================================
 // Upload image to Cloudinary
@@ -74,10 +96,19 @@ if (req.file && !req.file.mimetype?.startsWith('image/')) {
 // Validate price and stock
 const numericPrice = Number(price);
 const numericStock = Number(stock);
+const rawOriginal = req.body.originalPrice ?? req.body.mrp;
+const numericOriginalPrice =
+  rawOriginal !== undefined && rawOriginal !== '' ? Number(rawOriginal) : 0;
 
 if (!Number.isFinite(numericPrice) || numericPrice < 0) {
   return res.status(400).json({
     message: 'Price must be a non-negative number'
+  });
+}
+
+if (!Number.isFinite(numericOriginalPrice) || numericOriginalPrice < 0) {
+  return res.status(400).json({
+    message: 'Original price must be a non-negative number'
   });
 }
 
@@ -87,34 +118,38 @@ if (!Number.isInteger(numericStock) || numericStock < 0) {
   });
 }
 
-// Upload image
-let imageUrl = req.body.imageUrl?.trim() || '';
-let imagePublicId = '';
+    // Upload image
+    let imageUrl = req.body.imageUrl?.trim() || '';
+    let imagePublicId = '';
 
-if (req.file?.buffer) {
-  if (!cloudinary.isConfigured()) {
-    return res.status(503).json({
-      message: 'Cloudinary is not configured on the server. Provide an imageUrl or configure Cloudinary credentials.'
+    if (req.file?.buffer) {
+      if (!cloudinary.isConfigured()) {
+        return res.status(503).json({
+          message: 'Cloudinary is not configured on the server. Provide an imageUrl or configure Cloudinary credentials.'
+        });
+      }
+      uploaded = await uploadToCloudinary(req.file.buffer);
+      imageUrl = uploaded.secure_url;
+      imagePublicId = uploaded.public_id;
+    }
+
+    const galleryImages = parseGalleryImages(req.body.images, imageUrl);
+
+    // Save product
+    const product = await Product.create({
+      name: name.trim(),
+      description: description.trim(),
+      price: numericPrice,
+      originalPrice: numericOriginalPrice,
+      category: category.trim(),
+      stock: numericStock,
+      imageUrl,
+      images: galleryImages,
+      image: {
+        url: imageUrl,
+        public_id: imagePublicId
+      }
     });
-  }
-  uploaded = await uploadToCloudinary(req.file.buffer);
-  imageUrl = uploaded.secure_url;
-  imagePublicId = uploaded.public_id;
-}
-
-// Save product
-const product = await Product.create({
-  name: name.trim(),
-  description: description.trim(),
-  price: numericPrice,
-  category: category.trim(),
-  stock: numericStock,
-  imageUrl,
-  image: {
-    url: imageUrl,
-    public_id: imagePublicId
-  }
-});
 
 return res.status(201).json({
   message: 'Product created successfully',
@@ -165,17 +200,103 @@ if (req.query.category?.trim() && req.query.category.trim().toLowerCase() !== 'a
   filter.category = new RegExp(`^${escapedCat}$`, 'i');
 }
 
+const minPrice = req.query.minPrice !== undefined && req.query.minPrice !== '' ? Number(req.query.minPrice) : null;
+const maxPrice = req.query.maxPrice !== undefined && req.query.maxPrice !== '' ? Number(req.query.maxPrice) : null;
+if (Number.isFinite(minPrice) || Number.isFinite(maxPrice)) {
+  filter.price = {};
+  if (Number.isFinite(minPrice)) filter.price.$gte = Math.max(0, minPrice);
+  if (Number.isFinite(maxPrice)) filter.price.$lte = Math.max(0, maxPrice);
+}
+
+if (req.query.inStock === 'true' || req.query.inStock === '1') {
+  filter.stock = { $gt: 0 };
+}
+
 const sortMap = {
   price_asc: { price: 1 },
   price_desc: { price: -1 },
   newest: { createdAt: -1 }
 };
-const sortBy = sortMap[req.query.sort] || { createdAt: -1 };
+const sortParam = (req.query.sort || 'newest').trim();
+const sortBy = sortMap[sortParam] || { createdAt: -1 };
 
-const products = await Product.find(filter).sort(sortBy);
+const products = await Product.find(filter).sort(sortBy).lean();
 
+const productIds = products.map((p) => p._id);
+const [reviewStats, orderStats] = productIds.length
+  ? await Promise.all([
+      Review.aggregate([
+        { $match: { productId: { $in: productIds } } },
+        {
+          $group: {
+            _id: '$productId',
+            avgRating: { $avg: '$rating' },
+            numReviews: { $sum: 1 }
+          }
+        }
+      ]),
+      Order.aggregate([
+        { $match: { status: { $ne: 'Cancelled' } } },
+        { $unwind: '$items' },
+        { $match: { 'items.productId': { $in: productIds } } },
+        {
+          $group: {
+            _id: '$items.productId',
+            soldCount: { $sum: { $ifNull: ['$items.qty', 1] } }
+          }
+        }
+      ])
+    ])
+  : [[], []];
 
-return res.status(200).json(products);
+const statsById = new Map(
+  reviewStats.map((stat) => [
+    String(stat._id),
+    {
+      rating: Number(stat.avgRating.toFixed(1)),
+      numReviews: stat.numReviews
+    }
+  ])
+);
+
+const salesById = new Map(
+  orderStats.map((stat) => [String(stat._id), Number(stat.soldCount || 0)])
+);
+
+let enriched = products.map((p) => {
+  const stats = statsById.get(String(p._id)) || { rating: 0, numReviews: 0 };
+  const soldCount = salesById.get(String(p._id)) || 0;
+  const popularityScore = soldCount * 3 + stats.numReviews * 2 + stats.rating;
+  return {
+    ...p,
+    ...(stats.numReviews > 0 ? stats : {}),
+    soldCount,
+    popularityScore
+  };
+});
+
+const minRating = req.query.minRating !== undefined && req.query.minRating !== '' ? Number(req.query.minRating) : null;
+if (Number.isFinite(minRating) && minRating > 0) {
+  enriched = enriched.filter((p) => Number(p.rating || 0) >= minRating);
+}
+
+if (sortParam === 'popular' || sortParam === 'popularity') {
+  enriched.sort(
+    (a, b) =>
+      b.popularityScore - a.popularityScore ||
+      Number(b.rating || 0) - Number(a.rating || 0) ||
+      new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
+  );
+} else if (sortParam === 'rating' || sortParam === 'rating_desc') {
+  enriched.sort(
+    (a, b) =>
+      Number(b.rating || 0) - Number(a.rating || 0) ||
+      Number(b.numReviews || 0) - Number(a.numReviews || 0) ||
+      new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
+  );
+}
+
+return res.status(200).json(enriched);
 
 
 } catch (error) {
@@ -279,6 +400,17 @@ if (req.body.price !== undefined) {
   product.price = price;
 }
 
+const rawOriginalUpdate = req.body.originalPrice ?? req.body.mrp;
+if (rawOriginalUpdate !== undefined) {
+  const orig = rawOriginalUpdate === '' ? 0 : Number(rawOriginalUpdate);
+  if (!Number.isFinite(orig) || orig < 0) {
+    return res.status(400).json({
+      message: 'Original price must be a non-negative number'
+    });
+  }
+  product.originalPrice = orig;
+}
+
 // Validate and update stock
 if (req.body.stock !== undefined) {
   const stock = Number(req.body.stock);
@@ -330,6 +462,12 @@ if (req.file) {
     url: req.body.imageUrl,
     public_id: product.image?.public_id || ''
   };
+}
+
+if (req.body.images !== undefined) {
+  product.images = parseGalleryImages(req.body.images, product.imageUrl);
+} else if (product.imageUrl && (!Array.isArray(product.images) || product.images.length === 0)) {
+  product.images = [product.imageUrl];
 }
 
 // Save changes to MongoDB
